@@ -1,9 +1,9 @@
 {
-  "version": "1.2.5",
-  "notes": "v1.2.5：全面重绘「入耳耳机」矢量图标为经典双侧入耳耳柄形态（同步优化液态灌注、线性轮廓、托盘小尺寸辨识度及声学气孔细节）；同步优化 UI 编译体积，Octans.exe 降至 396.5 KB。",
-  "sha256": "9D39E72A3E4D9E35CD4C9DAC78C87B780772A1A82719987993FB0F8AE342616F",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.5/Octans-Setup-v1.2.5.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.5/Octans-Setup-v1.2.5.exe",
+  "version": "1.2.6",
+  "notes": "v1.2.6：锁定扫描中面板高度与空态单行卡片高度对齐，消除扫描时面板突然增高的跳变；加固开机自启（--silent）自动发现机制，新增开机后 3s/11s/26s 延迟补扫、修复 force_rescan 热插拔基线短路并支持空态打开面板时自动刷新。",
+  "sha256": "4CA63862C619A04039054F9A90390E4765C4BFBF9AB0448CF4F2EA927FD95C81",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.6/Octans-Setup-v1.2.6.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.6/Octans-Setup-v1.2.6.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

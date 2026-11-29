@@ -88,6 +88,8 @@ struct PanelContext {
     float refresh_tip_t = 0.0f;
     float refresh_done_sec = 0.0f;
     bool refresh_done_active = false;
+    float scan_locked_w = 0.0f;
+    float scan_locked_grid_h = 0.0f;
 
     /* Interaction & inertial scroll state */
     int hover_card = -1;
@@ -372,13 +374,13 @@ static void ComputeLayoutMetrics() {
     if (count == 0) {
         cols = 1;
         g_panel.logical_w = 308.0f;
-        grid_content_h = (st.demo_hooks.on_action != nullptr) ? 116.0f : 168.0f;
+        grid_content_h = (st.demo_hooks.on_action != nullptr) ? 116.0f : kCardH;
         grid_view_h = grid_content_h;
     } else if (count == 1) {
         cols = 1;
         grid_w = kCardW + (st.update_available ? 108.0f : 76.0f); /* Comfortable header clearance */
         g_panel.logical_w = kPanelPadX * 2.0f + grid_w;
-        grid_content_h = (st.scan_phase != SCAN_IDLE) ? 156.0f : kCardH;
+        grid_content_h = kCardH;
         grid_view_h = grid_content_h;
     } else {
         cols = 2;
@@ -387,6 +389,15 @@ static void ComputeLayoutMetrics() {
         int rows = static_cast<int>((count + 1) / 2);
         grid_content_h = rows * kCardH + (rows - 1) * kCardGap;
         grid_view_h = (grid_content_h > kMaxGridViewH) ? kMaxGridViewH : grid_content_h;
+    }
+
+    if (st.scan_phase != SCAN_IDLE) {
+        if (g_panel.scan_locked_w >= 200.0f) {
+            g_panel.logical_w = g_panel.scan_locked_w;
+        }
+        if (g_panel.scan_locked_grid_h >= kCardH) {
+            grid_view_h = g_panel.scan_locked_grid_h;
+        }
     }
 
     float grid_top = kPanelPadTop + kHeaderH + kHeaderGap;
@@ -435,8 +446,8 @@ static void ComputeLayoutMetrics() {
     if (count == 0 && !st.is_scanning && !(st.demo_hooks.on_action != nullptr)) {
         float cx = g_panel.logical_w * 0.5f;
         float btn_w = 108.0f;
-        float btn_h = 30.0f;
-        float btn_top = grid_top + 114.0f;
+        float btn_h = 28.0f;
+        float btn_top = grid_top + 92.0f;
         g_panel.discover_btn_rc = MakeRect(cx - btn_w * 0.5f, btn_top, cx + btn_w * 0.5f, btn_top + btn_h);
     } else {
         g_panel.discover_btn_rc = MakeRect(0.0f, 0.0f, 0.0f, 0.0f);
@@ -981,26 +992,26 @@ static void RenderPanel(HDC paint_dc = nullptr) {
         if (cards_vis > 0.01f) {
             float empty_a = cards_vis;
             float cx = (g_panel.grid_hit_rc.left + g_panel.grid_hit_rc.right) * 0.5f;
-            float cy = g_panel.grid_hit_rc.top + 46.0f;
+            float cy = g_panel.grid_hit_rc.top + ((st.demo_hooks.on_action != nullptr) ? 40.0f : 33.0f);
             DrawOctansLogo(
                 g_panel.d2d_factory.Get(),
                 ctx,
                 cx, cy,
-                22.0f,
+                19.0f,
                 st.is_dark,
                 false,
                 g_panel.brand_anim_t,
                 content_alpha * empty_a
             );
 
-            D2D1_RECT_F er = MakeRect(g_panel.grid_hit_rc.left, cy + 32.0f, g_panel.grid_hit_rc.right, cy + 54.0f);
+            D2D1_RECT_F er = MakeRect(g_panel.grid_hit_rc.left, cy + 27.0f, g_panel.grid_hit_rc.right, cy + 47.0f);
             set_col(pal.text_secondary, empty_a);
             ctx->DrawText(L"\u672a\u68c0\u6d4b\u5230\u65e0\u7ebf\u5916\u8bbe", 8, g_panel.fmt_name.Get(), er, brush.Get());
 
             if (!(st.demo_hooks.on_action != nullptr) && g_panel.discover_btn_rc.right > g_panel.discover_btn_rc.left) {
                 bool hov = (g_panel.hover_header_btn == 3);
                 D2D1_RECT_F br = g_panel.discover_btn_rc;
-                D2D1_ROUNDED_RECT drr = MakeRoundedRect(br, 15.0f, 15.0f);
+                D2D1_ROUNDED_RECT drr = MakeRoundedRect(br, 14.0f, 14.0f);
 
                 /* Refined Apple/Octans frosted tinted pill (light & airy, never heavy) */
                 D2D1_COLOR_F accent = st.is_dark ? HexColor(0x34D399, 1.0f) : HexColor(0x059669, 1.0f);
@@ -1016,7 +1027,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                     /* Soft ambient shadow under light pill */
                     set_col(MakeColor(0.0f, 0.0f, 0.0f, 0.045f), empty_a);
                     ctx->FillRoundedRectangle(
-                        MakeRoundedRect(MakeRect(br.left, br.top + 1.0f, br.right, br.bottom + 1.5f), 15.0f, 15.0f),
+                        MakeRoundedRect(MakeRect(br.left, br.top + 1.0f, br.right, br.bottom + 1.5f), 14.0f, 14.0f),
                         brush.Get()
                     );
                 }
@@ -1026,7 +1037,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
 
                 set_col(bd, empty_a);
                 ctx->DrawRoundedRectangle(
-                    MakeRoundedRect(MakeRect(br.left + 0.5f, br.top + 0.5f, br.right - 0.5f, br.bottom - 0.5f), 14.5f, 14.5f),
+                    MakeRoundedRect(MakeRect(br.left + 0.5f, br.top + 0.5f, br.right - 0.5f, br.bottom - 0.5f), 13.5f, 13.5f),
                     brush.Get(), 1.0f
                 );
 
@@ -1293,10 +1304,13 @@ static void RenderPanel(HDC paint_dc = nullptr) {
     if (g_panel.scan_overlay_t > 0.01f) {
         float ov_a = EaseOutCubic(ClampF(g_panel.scan_overlay_t, 0.0f, 1.0f));
         const D2D1_RECT_F &vr = g_panel.grid_hit_rc;
+        float vr_h = vr.bottom - vr.top;
+        bool compact_scan = (vr_h < 150.0f);
 
         float vcx = (vr.left + vr.right) * 0.5f;
-        float vcy = (vr.top + vr.bottom) * 0.5f - 14.0f;
-        D2D1_RECT_F msg_rc = MakeRect(vr.left + 8.0f, vcy + 44.0f, vr.right - 8.0f, vcy + 68.0f);
+        float vcy = (vr.top + vr.bottom) * 0.5f - (compact_scan ? 13.0f : 14.0f);
+        float msg_top = vcy + (compact_scan ? 38.0f : 44.0f);
+        D2D1_RECT_F msg_rc = MakeRect(vr.left + 8.0f, msg_top, vr.right - 8.0f, msg_top + (compact_scan ? 22.0f : 24.0f));
 
         if (st.scan_phase == SCAN_COMPLETE || g_panel.scan_done_sec > 0.001f) {
             DrawScanCompleteAnim(
@@ -1304,7 +1318,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                 ctx,
                 g_panel.round_stroke.Get(),
                 vcx, vcy,
-                22.0f,
+                compact_scan ? 19.5f : 22.0f,
                 st.is_dark,
                 g_panel.scan_done_sec / 0.75f,
                 content_alpha * ov_a
@@ -1325,7 +1339,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                 ctx,
                 g_panel.round_stroke.Get(),
                 vcx, vcy,
-                21.0f,
+                compact_scan ? 18.5f : 21.0f,
                 st.is_dark,
                 g_panel.scan_elapsed_sec,
                 content_alpha * ov_a
@@ -2035,6 +2049,13 @@ void PanelShow(int anchor_x, int anchor_y, bool toggle_if_visible) {
     }
 
     ComputeLayoutMetrics();
+    if (GetState().scan_phase != SCAN_IDLE && g_panel.scan_locked_grid_h <= 0.0f) {
+        float cur_grid_h = g_panel.grid_hit_rc.bottom - g_panel.grid_hit_rc.top;
+        if (g_panel.logical_w >= 200.0f && cur_grid_h >= kCardH) {
+            g_panel.scan_locked_w = g_panel.logical_w;
+            g_panel.scan_locked_grid_h = cur_grid_h;
+        }
+    }
     ComputeTargetPosition(anchor_x, anchor_y);
     g_panel.backdrop_supported = ApplyWin11Backdrop(g_panel.hwnd, GetState().is_dark);
 
@@ -2178,6 +2199,11 @@ void PanelOnStyleChanged() {
 void PanelOnScanStateChanged() {
     const UiState &st = GetState();
     if (st.scan_phase == SCAN_ACTIVE) {
+        float cur_grid_h = g_panel.grid_hit_rc.bottom - g_panel.grid_hit_rc.top;
+        if (g_panel.logical_w >= 200.0f && cur_grid_h >= kCardH) {
+            g_panel.scan_locked_w = g_panel.logical_w;
+            g_panel.scan_locked_grid_h = cur_grid_h;
+        }
         g_panel.scan_elapsed_sec = 0.0f;
         g_panel.scan_done_sec = 0.0f;
         g_panel.hover_card = -1;
@@ -2185,10 +2211,14 @@ void PanelOnScanStateChanged() {
         g_panel.hover_header_btn = 0;
     } else if (st.scan_phase == SCAN_COMPLETE) {
         g_panel.scan_done_sec = 0.0f;
-    } else if (st.scan_phase == SCAN_IDLE && st.device_count > 0) {
-        /* Staggered card rise as scan completion fades cleanly into the live cards */
-        for (size_t i = 0; i < st.device_count && i < MAX_DEVICES; ++i) {
-            g_panel.anims[i].enter_t = -0.07f * static_cast<float>(i);
+    } else {
+        g_panel.scan_locked_w = 0.0f;
+        g_panel.scan_locked_grid_h = 0.0f;
+        if (st.device_count > 0) {
+            /* Staggered card rise as scan completion fades cleanly into the live cards */
+            for (size_t i = 0; i < st.device_count && i < MAX_DEVICES; ++i) {
+                g_panel.anims[i].enter_t = -0.07f * static_cast<float>(i);
+            }
         }
     }
     float prev_w = g_panel.logical_w;

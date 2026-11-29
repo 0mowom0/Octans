@@ -26,6 +26,7 @@
 #define TIMER_HOTPLUG_DEBOUNCE 1
 #define TIMER_RESUME_DEBOUNCE  2
 #define TIMER_SMOKE_EXIT       3
+#define TIMER_BOOT_RESCAN      4
 
 typedef struct pending_alias_cmd {
     char id[64];
@@ -55,6 +56,7 @@ typedef struct octans_app {
 
     int silent_mode;
     int smoke_ms;
+    int boot_rescan_step;
 } octans_app_t;
 
 static octans_app_t g_app;
@@ -315,6 +317,18 @@ static LRESULT CALLBACK app_ctrl_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
                 ui_op_request_quit(&g_app);
                 return 0;
             }
+            if (wp == TIMER_BOOT_RESCAN) {
+                KillTimer(hwnd, TIMER_BOOT_RESCAN);
+                InterlockedExchange(&g_app.force_rescan, 1);
+                if (g_app.wake_event) SetEvent(g_app.wake_event);
+                g_app.boot_rescan_step++;
+                if (g_app.boot_rescan_step == 1) {
+                    SetTimer(hwnd, TIMER_BOOT_RESCAN, 8000u, NULL);
+                } else if (g_app.boot_rescan_step == 2) {
+                    SetTimer(hwnd, TIMER_BOOT_RESCAN, 15000u, NULL);
+                }
+                return 0;
+            }
             break;
 
         case WM_CLOSE:
@@ -428,6 +442,9 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, PWSTR cmdline, int show) {
 
         if (g_app.smoke_ms > 0) {
             SetTimer(g_app.ctrl_hwnd, TIMER_SMOKE_EXIT, (UINT)g_app.smoke_ms, NULL);
+        } else if (g_app.silent_mode) {
+            g_app.boot_rescan_step = 0;
+            SetTimer(g_app.ctrl_hwnd, TIMER_BOOT_RESCAN, 3000u, NULL);
         }
     }
 

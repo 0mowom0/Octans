@@ -753,6 +753,16 @@ static void ResolveDefaultAnchor(int *ax, int *ay) {
     *ay = pt.y;
 }
 
+static void MaybeAutoRefreshEmptyPanelOnShow(bool was_visible) {
+    if (!was_visible && PanelIsVisible() &&
+        g_state.device_count == 0 &&
+        g_state.scan_phase == SCAN_IDLE &&
+        !g_state.refresh_pending &&
+        g_state.demo_hooks.on_action == nullptr) {
+        ActionTriggerRefresh();
+    }
+}
+
 static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (g_msg_taskbar_created != 0 && msg == g_msg_taskbar_created) {
         TrayHandleTaskbarCreated();
@@ -844,8 +854,10 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 if (!PanelIsVisible() && (now - g_state.last_inactive_hide_ms) < 260ULL) {
                     return 0;
                 }
+                bool was_vis = PanelIsVisible();
                 POINT anchor = TrayGetAnchorPoint(clicked_uid);
                 PanelShow(anchor.x, anchor.y, true);
+                MaybeAutoRefreshEmptyPanelOnShow(was_vis);
                 return 0;
             }
             if (ev == WM_CONTEXTMENU) {
@@ -879,10 +891,12 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
 
         case WM_APP_SHOW_PANEL: {
+            bool was_vis = PanelIsVisible();
             int ax = static_cast<int>(static_cast<intptr_t>(wp));
             int ay = static_cast<int>(static_cast<intptr_t>(lp));
             ResolveDefaultAnchor(&ax, &ay);
             PanelShow(ax, ay, true);
+            MaybeAutoRefreshEmptyPanelOnShow(was_vis);
             return 0;
         }
 
@@ -1082,8 +1096,10 @@ extern "C" void octans_ui_show_panel(int anchor_x, int anchor_y) {
     if (!st.initialized) return;
 
     if (GetCurrentThreadId() == st.ui_thread_id) {
+        bool was_vis = PanelIsVisible();
         ResolveDefaultAnchor(&anchor_x, &anchor_y);
         PanelShow(anchor_x, anchor_y, true);
+        MaybeAutoRefreshEmptyPanelOnShow(was_vis);
     } else if (st.host_hwnd) {
         PostMessageW(
             st.host_hwnd,

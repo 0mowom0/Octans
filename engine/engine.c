@@ -181,7 +181,8 @@ void octans_engine_destroy(octans_engine_t *eng) {
 int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
     if (!eng) return OCTANS_ERR_INVALID_ARG;
 
-    if (force_rescan || octans_hotplug_changed(&eng->hotplug)) {
+    int hp_changed = octans_hotplug_changed(&eng->hotplug);
+    if (force_rescan || hp_changed) {
         eng->iface_count = octans_hid_enumerate(eng->ifaces, OCTANS_MAX_HID_IFACES);
         octans_broad_cache_clear(&eng->broad_cache);
         if (eng->cfg.debug_log) {
