@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "1.2.6"
+  #define MyAppVersion "1.2.7"
 #endif
 
 [Setup]
@@ -23,7 +23,9 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 OutputDir=..\dist
 OutputBaseFilename=Octans-Setup-v{#MyAppVersion}
-AppMutex=Local\OctansBatteryTraySingleInstance
+CloseApplications=force
+CloseApplicationsFilter=Octans.exe,octans-cli.exe
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -61,6 +63,7 @@ Filename: "{userappdata}\Octans\config.ini"; Section: "General"; Key: "Autostart
 
 [Run]
 Filename: "{app}\Octans.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Octans.exe"; Flags: nowait skipifnotsilent
 
 [Code]
 const
@@ -73,16 +76,30 @@ var
 begin
   Hwnd := FindWindowByClassName('OctansAppCtrlWnd');
   if Hwnd <> 0 then
-  begin
     PostMessage(Hwnd, WM_CLOSE_MSG, 0, 0);
-    for WaitLoop := 1 to 25 do
+
+  if (Hwnd <> 0) or CheckForMutexes('Local\OctansBatteryTraySingleInstance') then
+  begin
+    for WaitLoop := 1 to 40 do
     begin
       Sleep(100);
       if (FindWindowByClassName('OctansAppCtrlWnd') = 0) and
          (not CheckForMutexes('Local\OctansBatteryTraySingleInstance')) then
         Break;
+      if WaitLoop = 10 then
+      begin
+        Hwnd := FindWindowByClassName('OctansAppCtrlWnd');
+        if Hwnd <> 0 then
+          PostMessage(Hwnd, WM_CLOSE_MSG, 0, 0);
+      end;
     end;
   end;
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  CloseRunningOctans();
+  Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

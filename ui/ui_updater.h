@@ -7,7 +7,7 @@ namespace octans_ui {
 
 struct UpdateInfo {
     char latest_version[32] = {};
-    wchar_t release_notes[512] = {};
+    wchar_t release_notes[1024] = {};
     char sha256[65] = {};
     wchar_t download_cn[256] = {};
     wchar_t download_global[256] = {};

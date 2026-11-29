@@ -123,7 +123,7 @@ $cFlags = @("-std=c11", "-Wall", "-Wextra", "-Werror", "-Iinclude")
 if ($DebugBuild) {
     $cFlags += @("-O0", "-g")
 } else {
-    $cFlags += @("-Os", "-ffunction-sections", "-fdata-sections")
+    $cFlags += @("-Oz", "-ffunction-sections", "-fdata-sections")
 }
 
 $appObjs = @($resObj)

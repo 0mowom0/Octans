@@ -1043,6 +1043,7 @@ extern "C" void octans_ui_shutdown(void) {
     using namespace octans_ui;
     UiState &st = GetState();
     if (!st.initialized) return;
+    st.initialized = false;
 
     InterlockedExchange(&g_bg_cancel, 1);
     if (st.host_hwnd) {
@@ -1050,7 +1051,7 @@ extern "C" void octans_ui_shutdown(void) {
         KillTimer(st.host_hwnd, TIMER_AUTO_UPDATE_POLL);
     }
     if (g_bg_update_thread) {
-        WaitForSingleObject(g_bg_update_thread, 1500u);
+        WaitForSingleObject(g_bg_update_thread, 200u);
         CloseHandle(g_bg_update_thread);
         g_bg_update_thread = nullptr;
     }
@@ -1067,7 +1068,6 @@ extern "C" void octans_ui_shutdown(void) {
         CoUninitialize();
         st.com_initialized = false;
     }
-    st.initialized = false;
 }
 
 extern "C" void octans_ui_on_devices_changed(const octans_device_view_t *devices, size_t count) {

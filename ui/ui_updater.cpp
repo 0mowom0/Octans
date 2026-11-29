@@ -230,6 +230,137 @@ static void Utf8ToWide(const char *u8, wchar_t *out, size_t cap) {
     out[cap - 1] = L'\0';
 }
 
+/* Strip inline Markdown (**bold**, __em__, `code`, [text](url)) into clean plain UTF-8. */
+static size_t CleanMarkdownInline(const char *src, size_t len, char *dst, size_t cap) {
+    size_t j = 0;
+    for (size_t i = 0; i < len && j + 1 < cap; ) {
+        if ((src[i] == '*' && i + 1 < len && src[i + 1] == '*') ||
+            (src[i] == '_' && i + 1 < len && src[i + 1] == '_')) {
+            i += 2;
+            continue;
+        }
+        if (src[i] == '`') {
+            ++i;
+            continue;
+        }
+        if (src[i] == '[') {
+            const char *close_b = static_cast<const char *>(memchr(src + i + 1, ']', len - i - 1));
+            if (close_b && (close_b + 1) < (src + len) && close_b[1] == '(') {
+                const char *close_p = static_cast<const char *>(memchr(close_b + 2, ')', static_cast<size_t>((src + len) - (close_b + 2))));
+                if (close_p) {
+                    size_t l_len = static_cast<size_t>(close_b - (src + i + 1));
+                    for (size_t k = 0; k < l_len && j + 1 < cap; ++k) {
+                        dst[j++] = src[i + 1 + k];
+                    }
+                    i = static_cast<size_t>((close_p + 1) - src);
+                    continue;
+                }
+            }
+        }
+        dst[j++] = src[i++];
+    }
+    dst[j] = '\0';
+    return j;
+}
+
+static bool ContainsAnyStr(const char *s, size_t len, const char *const *pats, size_t n_pats) {
+    for (size_t p = 0; p < n_pats; ++p) {
+        size_t plen = strlen(pats[p]);
+        if (plen == 0 || plen > len) continue;
+        for (size_t i = 0; i + plen <= len; ++i) {
+            if (memcmp(s + i, pats[p], plen) == 0) return true;
+        }
+    }
+    return false;
+}
+
+/* Extract human-readable changelog lines from Release Markdown or latest.json notes. */
+static void FormatReleaseNotesFromMarkdown(const char *raw, char *out, size_t cap) {
+    if (!out || cap < 2) return;
+    out[0] = '\0';
+    if (!raw || !raw[0]) return;
+
+    size_t out_pos = 0;
+    char fallback_title[192] = {};
+    char cleaned[512];
+    static const char *const kStopHeadings[] = { "\xE8\xB4\xA8\xE9\x87\x8F", "\xE6\xA0\xA1\xE9\xAA\x8C", "SHA", "Quality" };
+
+    const char *p = raw;
+    while (*p && out_pos + 8 < cap) {
+        const char *nl = strchr(p, '\n');
+        size_t raw_len = nl ? static_cast<size_t>(nl - p) : strlen(p);
+        while (raw_len > 0 && p[raw_len - 1] == '\r') --raw_len;
+
+        size_t lead = 0;
+        while (lead < raw_len && (p[lead] == ' ' || p[lead] == '\t')) ++lead;
+        const char *ls = p + lead;
+        size_t llen = raw_len - lead;
+        while (llen > 0 && (ls[llen - 1] == ' ' || ls[llen - 1] == '\t')) --llen;
+
+        p = nl ? (nl + 1) : (p + raw_len);
+        if (llen == 0 || ls[0] == '|') continue;
+        if (llen >= 3 && ((ls[0] == '-' && ls[1] == '-' && ls[2] == '-') ||
+                          (ls[0] == '*' && ls[1] == '*' && ls[2] == '*') ||
+                          (ls[0] == '_' && ls[1] == '_' && ls[2] == '_'))) {
+            continue;
+        }
+
+        if (ls[0] == '#') {
+            if (ContainsAnyStr(ls, llen, kStopHeadings, 4)) break;
+            if (!fallback_title[0]) {
+                const char *sep = nullptr;
+                for (size_t k = 0; k + 3 <= llen; ++k) {
+                    if (memcmp(ls + k, "\xE2\x80\x94", 3) == 0) { sep = ls + k + 3; break; }
+                    if (memcmp(ls + k, " - ", 3) == 0) { sep = ls + k + 3; break; }
+                }
+                if (sep) {
+                    size_t slen = static_cast<size_t>((ls + llen) - sep);
+                    while (slen > 0 && (*sep == ' ' || *sep == '\t')) { ++sep; --slen; }
+                    if (slen > 0) CleanMarkdownInline(sep, slen, fallback_title, sizeof(fallback_title));
+                }
+            }
+            continue;
+        }
+
+        const char *prefix = "";
+        if (llen >= 2 && (ls[0] == '-' || ls[0] == '*') && ls[1] == ' ') {
+            ls += 2;
+            llen -= 2;
+            while (llen > 0 && *ls == ' ') { ++ls; --llen; }
+            prefix = (lead >= 2) ? "  \xC2\xB7 " : "\xE2\x80\xA2 ";
+        }
+        if (llen == 0) continue;
+
+        size_t clen = CleanMarkdownInline(ls, llen, cleaned, sizeof(cleaned));
+        if (clen == 0) continue;
+
+        size_t plen = strlen(prefix);
+        size_t nl_need = (out_pos > 0) ? 1u : 0u;
+        size_t avail = (out_pos + nl_need + plen < cap) ? (cap - 1 - out_pos - nl_need - plen) : 0u;
+        if (avail < 4u) break;
+
+        if (nl_need) out[out_pos++] = '\n';
+        if (plen > 0) {
+            memcpy(out + out_pos, prefix, plen);
+            out_pos += plen;
+        }
+        size_t cpy = (clen < avail) ? clen : avail;
+        if (cpy < clen) {
+            while (cpy > 0 && (static_cast<unsigned char>(cleaned[cpy]) & 0xC0u) == 0x80u) {
+                --cpy;
+            }
+        }
+        memcpy(out + out_pos, cleaned, cpy);
+        out_pos += cpy;
+        out[out_pos] = '\0';
+    }
+
+    if (out_pos == 0 && fallback_title[0]) {
+        strncpy(out, fallback_title, cap - 1);
+        out[cap - 1] = '\0';
+    }
+}
+
 uint64_t GetCurrentUnixTimeSec() {
     FILETIME ft = {};
     GetSystemTimeAsFileTime(&ft);
@@ -432,8 +563,15 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
     }
 
     static constexpr size_t kManifestBufCap = 65536;
-    char *body = static_cast<char *>(malloc(kManifestBufCap));
-    if (!body) return false;
+    static constexpr size_t kNotesRawCap    = 4096;
+    static constexpr size_t kNotesFmtCap    = 1024;
+    char *alloc_buf = static_cast<char *>(malloc(kManifestBufCap + kNotesRawCap + kNotesFmtCap));
+    if (!alloc_buf) return false;
+    char *body      = alloc_buf;
+    char *notes_raw = alloc_buf + kManifestBufCap;
+    char *notes_fmt = notes_raw + kNotesRawCap;
+    notes_raw[0] = '\0';
+    notes_fmt[0] = '\0';
 
     bool fetched = false;
     bool is_release_api = false;
@@ -465,13 +603,12 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
     }
 
     if (!fetched) {
-        free(body);
+        free(alloc_buf);
         wcscpy(out->error_msg, L"\u65e0\u6cd5\u8fde\u63a5\u66f4\u65b0\u670d\u52a1\u5668\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u6216\u624b\u52a8\u4e0b\u8f7d");
         return false;
     }
 
     char ver[32] = {};
-    char notes[512] = {};
     char sha[65] = {};
     char dl_cn[256] = {};
     char dl_gl[256] = {};
@@ -480,7 +617,7 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
 
     if (!is_release_api) {
         JsonExtractString(body, "version", ver, sizeof(ver));
-        JsonExtractString(body, "notes", notes, sizeof(notes));
+        JsonExtractString(body, "notes", notes_raw, kNotesRawCap);
         JsonExtractString(body, "sha256", sha, sizeof(sha));
         JsonExtractString(body, "download_cn", dl_cn, sizeof(dl_cn));
         JsonExtractString(body, "download_global", dl_gl, sizeof(dl_gl));
@@ -488,7 +625,7 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
         JsonExtractString(body, "page_global", pg_gl, sizeof(pg_gl));
     } else {
         JsonExtractString(body, "tag_name", ver, sizeof(ver));
-        JsonExtractString(body, "body", notes, sizeof(notes));
+        JsonExtractString(body, "body", notes_raw, kNotesRawCap);
         if (!is_atomgit_api) {
             JsonExtractString(body, "html_url", pg_gl, sizeof(pg_gl));
         }
@@ -512,7 +649,9 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
         }
     }
 
-    free(body);
+    FormatReleaseNotesFromMarkdown(notes_raw, notes_fmt, kNotesFmtCap);
+    Utf8ToWide(notes_fmt, out->release_notes, 1024);
+    free(alloc_buf);
 
     if (!ver[0]) {
         wcscpy(out->error_msg, L"\u66f4\u65b0\u6e05\u5355\u89e3\u6790\u5931\u8d25\uff0c\u8bf7\u524d\u5f80\u53d1\u5e03\u9875\u67e5\u770b");
@@ -531,7 +670,6 @@ bool CheckForUpdatesSync(UpdateInfo *out) {
         dl_gl[sizeof(dl_gl) - 1] = '\0';
     }
 
-    Utf8ToWide(notes, out->release_notes, 512);
     strncpy(out->sha256, sha, sizeof(out->sha256) - 1);
     if (dl_cn[0]) Utf8ToWide(dl_cn, out->download_cn, 256);
     if (dl_gl[0]) Utf8ToWide(dl_gl, out->download_global, 256);
@@ -609,7 +747,7 @@ bool LaunchSilentInstaller(const wchar_t *exe_path) {
         nullptr,
         L"open",
         exe_path,
-        L"/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
+        L"/SILENT /NORESTART /CLOSEAPPLICATIONS",
         nullptr,
         SW_SHOWNORMAL
     );

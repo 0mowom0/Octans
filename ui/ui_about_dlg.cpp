@@ -24,6 +24,7 @@ enum AboutPhase : uint8_t {
     ABOUT_AVAILABLE,
     ABOUT_DOWNLOADING,
     ABOUT_VERIFYING,
+    ABOUT_INSTALLING,
     ABOUT_ERROR
 };
 
@@ -39,6 +40,8 @@ struct AboutState {
     int dl_percent = 0;
     float pulse_t = 0.0f;
     int hover_btn = 0; /* 0=none, 1=secondary, 2=primary, 3=close */
+    float notes_scroll_y = 0.0f;
+    float notes_max_scroll = 0.0f;
 
     UpdateInfo upd = {};
     wchar_t downloaded_exe[MAX_PATH] = {};
@@ -65,7 +68,50 @@ struct AboutState {
     ComPtr<IDWriteTextFormat> fmt_meta;
     ComPtr<IDWriteTextFormat> fmt_status;
     ComPtr<IDWriteTextFormat> fmt_detail;
+    ComPtr<IDWriteTextFormat> fmt_notes;
 };
+
+static void UpdateAboutLayoutForPhase(AboutState &st, bool reposition_window) {
+    bool wide = (st.phase == ABOUT_AVAILABLE);
+    st.logical_w = wide ? 408.0f : 372.0f;
+    st.logical_h = wide ? 392.0f : 286.0f;
+    st.card_rc = wide
+        ? MakeRect(20.0f, 122.0f, st.logical_w - 20.0f, 326.0f)
+        : MakeRect(20.0f, 124.0f, st.logical_w - 20.0f, 218.0f);
+    float btn_y = wide ? 342.0f : 234.0f;
+    st.sec_btn_rc   = MakeRect(20.0f, btn_y, 134.0f, btn_y + 32.0f);
+    st.pri_btn_rc   = MakeRect(146.0f, btn_y, st.logical_w - 20.0f, btn_y + 32.0f);
+    st.close_btn_rc = MakeRect(st.logical_w - 34.0f, 10.0f, st.logical_w - 10.0f, 34.0f);
+
+    if (reposition_window && st.hwnd) {
+        float scale = static_cast<float>(st.dpi) / 96.0f;
+        auto sc = [scale](float dp) { return static_cast<int>(roundf(dp * scale)); };
+        int px_w = static_cast<int>(ceilf(st.logical_w * scale));
+        int px_h = static_cast<int>(ceilf(st.logical_h * scale));
+
+        RECT wr = {};
+        if (GetWindowRect(st.hwnd, &wr)) {
+            int nx = (wr.left + wr.right - px_w) / 2;
+            int ny = (wr.top + wr.bottom - px_h) / 2;
+            HMONITOR mon = MonitorFromWindow(st.hwnd, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO mi = {};
+            mi.cbSize = sizeof(mi);
+            if (GetMonitorInfoW(mon, &mi)) {
+                if (nx + px_w > mi.rcWork.right) nx = mi.rcWork.right - px_w;
+                if (nx < mi.rcWork.left) nx = mi.rcWork.left;
+                if (ny + px_h > mi.rcWork.bottom) ny = mi.rcWork.bottom - px_h;
+                if (ny < mi.rcWork.top) ny = mi.rcWork.top;
+            }
+            SetWindowPos(st.hwnd, nullptr, nx, ny, px_w, px_h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        auto move_btn = [&](HWND b, const D2D1_RECT_F &r) {
+            if (b) MoveWindow(b, sc(r.left), sc(r.top), sc(r.right - r.left), sc(r.bottom - r.top), TRUE);
+        };
+        move_btn(st.btn_secondary, st.sec_btn_rc);
+        move_btn(st.btn_primary, st.pri_btn_rc);
+        move_btn(st.btn_close, st.close_btn_rc);
+    }
+}
 
 static bool EnsureAboutResources(AboutState &st) {
     if (!st.d2d_factory) {
@@ -84,6 +130,12 @@ static bool EnsureAboutResources(AboutState &st) {
         mk(st.fmt_meta,   DWRITE_FONT_WEIGHT_REGULAR,   11.2f, DWRITE_TEXT_ALIGNMENT_CENTER,  false);
         mk(st.fmt_status, DWRITE_FONT_WEIGHT_SEMI_BOLD, 12.2f, DWRITE_TEXT_ALIGNMENT_CENTER,  true);
         mk(st.fmt_detail, DWRITE_FONT_WEIGHT_REGULAR,   10.8f, DWRITE_TEXT_ALIGNMENT_CENTER,  false);
+        if (st.fmt_detail) st.fmt_detail->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        mk(st.fmt_notes,  DWRITE_FONT_WEIGHT_REGULAR,   11.2f, DWRITE_TEXT_ALIGNMENT_LEADING, false);
+        if (st.fmt_notes) {
+            st.fmt_notes->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+            st.fmt_notes->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        }
     }
     if (!st.rt) {
         D2D1_RENDER_TARGET_PROPERTIES rtp = {};
@@ -177,7 +229,8 @@ static void RenderAboutToDC(AboutState &st, HDC target_dc) {
                          MakeRect(st.card_rc.left + 12.0f, st.card_rc.top + 10.0f, st.card_rc.right - 12.0f, st.card_rc.top + 32.0f),
                          b.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-            if (st.phase == ABOUT_CHECKING || st.phase == ABOUT_DOWNLOADING || st.phase == ABOUT_VERIFYING) {
+            if (st.phase == ABOUT_CHECKING || st.phase == ABOUT_DOWNLOADING ||
+                st.phase == ABOUT_VERIFYING || st.phase == ABOUT_INSTALLING) {
                 /* Smooth progress bar inside status card */
                 float pl = st.card_rc.left + 24.0f;
                 float pr = st.card_rc.right - 24.0f;
@@ -201,6 +254,38 @@ static void RenderAboutToDC(AboutState &st, HDC target_dc) {
                 rt->DrawText(st.detail_line, static_cast<UINT32>(wcslen(st.detail_line)), st.fmt_detail.Get(),
                              MakeRect(st.card_rc.left + 12.0f, st.card_rc.top + 60.0f, st.card_rc.right - 12.0f, st.card_rc.bottom - 8.0f),
                              b.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            } else if (st.phase == ABOUT_AVAILABLE && st.fmt_notes) {
+                float div_y = st.card_rc.top + 38.0f;
+                b->SetColor(pal.card_border);
+                rt->DrawLine(MakePt(st.card_rc.left + 14.0f, div_y), MakePt(st.card_rc.right - 14.0f, div_y), b.Get(), 1.0f);
+
+                D2D1_RECT_F notes_rc = MakeRect(st.card_rc.left + 14.0f, st.card_rc.top + 46.0f, st.card_rc.right - 14.0f, st.card_rc.bottom - 10.0f);
+                const wchar_t *notes_txt = st.upd.release_notes[0] ? st.upd.release_notes : st.detail_line;
+                float view_w = notes_rc.right - notes_rc.left - 8.0f;
+                float view_h = notes_rc.bottom - notes_rc.top;
+                UINT32 nlen = static_cast<UINT32>(wcslen(notes_txt));
+
+                ComPtr<IDWriteTextLayout> layout;
+                if (SUCCEEDED(st.dwrite->CreateTextLayout(notes_txt, nlen, st.fmt_notes.Get(), view_w, 4096.0f, layout.Put()))) {
+                    DWRITE_TEXT_METRICS tm = {};
+                    if (SUCCEEDED(layout->GetMetrics(&tm))) {
+                        st.notes_max_scroll = (tm.height > view_h) ? (tm.height - view_h + 4.0f) : 0.0f;
+                        st.notes_scroll_y = ClampF(st.notes_scroll_y, 0.0f, st.notes_max_scroll);
+                    }
+                    rt->PushAxisAlignedClip(notes_rc, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    b->SetColor(pal.text_secondary);
+                    rt->DrawTextLayout(MakePt(notes_rc.left, notes_rc.top - st.notes_scroll_y), layout.Get(), b.Get(), D2D1_DRAW_TEXT_OPTIONS_NONE);
+                    rt->PopAxisAlignedClip();
+
+                    if (st.notes_max_scroll > 1.0f) {
+                        float content_h = view_h + st.notes_max_scroll;
+                        float thumb_h = ClampF(view_h * (view_h / content_h), 24.0f, view_h - 4.0f);
+                        float thumb_y = notes_rc.top + (st.notes_scroll_y / st.notes_max_scroll) * (view_h - thumb_h);
+                        float tx = notes_rc.right - 2.0f;
+                        b->SetColor(pal.scroll_thumb);
+                        rt->FillRoundedRectangle(MakeRoundedRect(MakeRect(tx - 1.5f, thumb_y, tx + 1.5f, thumb_y + thumb_h), 1.5f, 1.5f), b.Get());
+                    }
+                }
             } else {
                 b->SetColor(pal.text_secondary);
                 rt->DrawText(st.detail_line, static_cast<UINT32>(wcslen(st.detail_line)), st.fmt_detail.Get(),
@@ -227,6 +312,7 @@ static const wchar_t *GetPrimaryBtnLabel(const AboutState &st) {
         case ABOUT_AVAILABLE:   return L"\u7acb\u5373\u4e0b\u8f7d\u5e76\u66f4\u65b0";
         case ABOUT_DOWNLOADING: return L"\u6b63\u5728\u4e0b\u8f7d...";
         case ABOUT_VERIFYING:   return L"\u6821\u9a8c\u4e2d...";
+        case ABOUT_INSTALLING:  return L"\u6b63\u5728\u542f\u52a8\u5b89\u88c5...";
         case ABOUT_ERROR:       return L"\u524d\u5f80\u53d1\u5e03\u9875\u4e0b\u8f7d";
         default:                return L"\u68c0\u67e5\u66f4\u65b0";
     }
@@ -269,7 +355,8 @@ static void DrawAboutButton(const AboutState &st, const DRAWITEMSTRUCT *dis) {
     }
 
     bool is_pri = (dis->CtlID == IDC_ABOUT_PRIMARY);
-    bool busy = is_pri && (st.phase == ABOUT_CHECKING || st.phase == ABOUT_DOWNLOADING || st.phase == ABOUT_VERIFYING);
+    bool busy = is_pri && (st.phase == ABOUT_CHECKING || st.phase == ABOUT_DOWNLOADING ||
+                           st.phase == ABOUT_VERIFYING || st.phase == ABOUT_INSTALLING);
     bool hov = (st.hover_btn == (is_pri ? 2 : 1)) && !busy;
 
     COLORREF fill_col, border_col, txt_col;
@@ -400,9 +487,10 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 if (wp == 1) {
                     if (st->upd.has_update) {
                         st->phase = ABOUT_AVAILABLE;
+                        st->notes_scroll_y = 0.0f;
                         wchar_t vw[32] = {};
                         MultiByteToWideChar(CP_UTF8, 0, st->upd.latest_version, -1, vw, 32);
-                        _snwprintf(st->status_line, 159, L"\u53d1\u73b0\u65b0\u7248\u672c v%ls", vw);
+                        _snwprintf(st->status_line, 159, L"\u53d1\u73b0\u65b0\u7248\u672c v%ls\uff08\u5f53\u524d v" OCTANS_VERSION_WSTR L"\uff09", vw);
                         if (st->upd.release_notes[0]) {
                             wcsncpy(st->detail_line, st->upd.release_notes, 255);
                         } else {
@@ -418,6 +506,7 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     wcscpy(st->status_line, L"\u68c0\u67e5\u66f4\u65b0\u5931\u8d25");
                     wcsncpy(st->detail_line, st->upd.error_msg[0] ? st->upd.error_msg : L"\u8bf7\u70b9\u51fb\u4e0b\u65b9\u6309\u94ae\u524d\u5f80\u53d1\u5e03\u9875\u624b\u52a8\u4e0b\u8f7d", 255);
                 }
+                UpdateAboutLayoutForPhase(*st, true);
                 RepaintAbout(*st);
             }
             return 0;
@@ -443,6 +532,12 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                 KillTimer(hwnd, TIMER_ABOUT_PULSE);
                 if (st->worker) { CloseHandle(st->worker); st->worker = nullptr; }
                 if (wp == 1 && st->downloaded_exe[0]) {
+                    st->phase = ABOUT_INSTALLING;
+                    st->dl_percent = 100;
+                    wcscpy(st->status_line, L"\u6821\u9a8c\u901a\u8fc7\uff0c\u6b63\u5728\u542f\u52a8\u5347\u7ea7...");
+                    wcscpy(st->detail_line, L"\u5b89\u88c5\u5b8c\u6210\u540e\u5c06\u81ea\u52a8\u6253\u5f00\u65b0\u7248 Octans");
+                    RepaintAbout(*st);
+                    UpdateWindow(hwnd);
                     if (LaunchSilentInstaller(st->downloaded_exe)) {
                         st->launched_installer = true;
                         st->done = true;
@@ -477,7 +572,8 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     return 0;
                 }
                 if (ctl == IDC_ABOUT_PRIMARY) {
-                    if (st->phase == ABOUT_CHECKING || st->phase == ABOUT_DOWNLOADING || st->phase == ABOUT_VERIFYING) {
+                    if (st->phase == ABOUT_CHECKING || st->phase == ABOUT_DOWNLOADING ||
+                        st->phase == ABOUT_VERIFYING || st->phase == ABOUT_INSTALLING) {
                         return 0;
                     }
                     if (st->phase == ABOUT_ERROR) {
@@ -488,7 +584,8 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                         st->phase = ABOUT_DOWNLOADING;
                         st->dl_percent = 2;
                         wcscpy(st->status_line, L"\u6b63\u5728\u4e0b\u8f7d\u65b0\u7248\u5b89\u88c5\u5305...");
-                        wcscpy(st->detail_line, L"\u4e0b\u8f7d\u5b8c\u6210\u540e\u5c06\u6821\u9a8c SHA256 \u5e76\u81ea\u52a8\u9759\u9ed8\u8986\u76d6\u5347\u7ea7");
+                        wcscpy(st->detail_line, L"\u4e0b\u8f7d\u5b8c\u6210\u540e\u5c06\u6821\u9a8c SHA256 \u5e76\u81ea\u52a8\u5b89\u88c5\u91cd\u542f");
+                        UpdateAboutLayoutForPhase(*st, true);
                         st->worker = CreateThread(nullptr, 0, DownloadWorkerProc, st, 0, nullptr);
                         RepaintAbout(*st);
                         return 0;
@@ -503,6 +600,19 @@ static LRESULT CALLBACK AboutSheetProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
                     RepaintAbout(*st);
                     return 0;
                 }
+            }
+            break;
+
+        case WM_MOUSEWHEEL:
+            if (st && st->phase == ABOUT_AVAILABLE && st->notes_max_scroll > 0.5f) {
+                short delta = GET_WHEEL_DELTA_WPARAM(wp);
+                st->notes_scroll_y = ClampF(
+                    st->notes_scroll_y - (static_cast<float>(delta) / 120.0f) * 32.0f,
+                    0.0f,
+                    st->notes_max_scroll
+                );
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
             }
             break;
 
@@ -568,7 +678,7 @@ bool ShowAboutDialog(HWND owner, bool is_dark, const UpdateInfo *prefetched_upda
         st.phase = ABOUT_AVAILABLE;
         wchar_t vw[32] = {};
         MultiByteToWideChar(CP_UTF8, 0, st.upd.latest_version, -1, vw, 32);
-        _snwprintf(st.status_line, 159, L"\u53d1\u73b0\u65b0\u7248\u672c v%ls", vw);
+        _snwprintf(st.status_line, 159, L"\u53d1\u73b0\u65b0\u7248\u672c v%ls\uff08\u5f53\u524d v" OCTANS_VERSION_WSTR L"\uff09", vw);
         if (st.upd.release_notes[0]) {
             wcsncpy(st.detail_line, st.upd.release_notes, 255);
         } else {
@@ -583,10 +693,7 @@ bool ShowAboutDialog(HWND owner, bool is_dark, const UpdateInfo *prefetched_upda
         }
     }
 
-    st.card_rc      = MakeRect(20.0f, 124.0f, st.logical_w - 20.0f, 218.0f);
-    st.sec_btn_rc   = MakeRect(20.0f, 234.0f, 134.0f, 266.0f);
-    st.pri_btn_rc   = MakeRect(146.0f, 234.0f, st.logical_w - 20.0f, 266.0f);
-    st.close_btn_rc = MakeRect(st.logical_w - 34.0f, 10.0f, st.logical_w - 10.0f, 34.0f);
+    UpdateAboutLayoutForPhase(st, false);
 
     int px_w = static_cast<int>(ceilf(st.logical_w * scale));
     int px_h = static_cast<int>(ceilf(st.logical_h * scale));
@@ -675,6 +782,7 @@ bool ShowAboutDialog(HWND owner, bool is_dark, const UpdateInfo *prefetched_upda
 
     bool launched = st.launched_installer;
     st.rt.Reset();
+    st.fmt_notes.Reset();
     st.fmt_detail.Reset();
     st.fmt_status.Reset();
     st.fmt_meta.Reset();

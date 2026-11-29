@@ -466,12 +466,12 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, PWSTR cmdline, int show) {
         DispatchMessageW(&msg);
     }
 
-    /* Clean shutdown: wake worker, wait for poll cycle exit, free engine & UI. */
+    /* Clean shutdown: wake worker, wait briefly for poll cycle exit, free engine & UI. */
     InterlockedExchange(&g_app.quit_flag, 1);
     if (g_app.wake_event) SetEvent(g_app.wake_event);
     int worker_joined = 1;
     if (g_app.worker_thread) {
-        worker_joined = (WaitForSingleObject(g_app.worker_thread, 5000u) == WAIT_OBJECT_0);
+        worker_joined = (WaitForSingleObject(g_app.worker_thread, 300u) == WAIT_OBJECT_0);
         CloseHandle(g_app.worker_thread);
         g_app.worker_thread = NULL;
     }
@@ -496,5 +496,8 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, PWSTR cmdline, int show) {
     octans_ui_shutdown();
 
     if (mutex) CloseHandle(mutex);
+    if (!worker_joined) {
+        ExitProcess(0);
+    }
     return 0;
 }
