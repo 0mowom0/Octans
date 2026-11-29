@@ -390,10 +390,10 @@ static void test_rapoo_ajazz_eweadn_jieli(void) {
 static void test_keyboards_and_independent(void) {
     octans_proto_reading_t r;
 
-    /* ATK Evision 0x1A */
-    const uint8_t atk_ev[9] = {0x04, 0x11, 0x22, 0x33, 0x44, 0x1A, 0x00, 69, 0x01};
+    /* ATK / VGN EVision 0x1A (wire format: [04][seqLE16][1A][00][00][00][00][bat][state]) */
+    uint8_t atk_ev[64] = {0x04, 0x01, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 69, 0x01};
     octans_reading_init(&r);
-    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(atk_ev, 9, VAR_KB_ATK_EVISION, 0x44332211u, &r));
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(atk_ev, 64, VAR_KB_ATK_EVISION, 0x0001u, &r));
     ASSERT_EQ_INT(69, r.battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
 
@@ -2235,6 +2235,135 @@ static void test_v124_rog_kb_and_kind_infer(void) {
     ASSERT_EQ_INT((int)OCTANS_DEV_KEYBOARD, (int)octans_infer_kind_from_group(&kb_ifaces[2], kb_ifaces, 3));
 }
 
+static void test_v128_legion_m6x_and_vxe75v2(void) {
+    octans_proto_reading_t r;
+
+    /* 1. VGN VXE75 V2 / EVision 0x04 0x1A parser & table matching */
+    ASSERT_EQ_INT((int)VAR_KB_ATK_EVISION, first_matching_variant(0x320Fu, 0x5088u, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_ATK_EVISION, first_matching_variant(0x320Fu, 0x5055u, 0xFF1Cu, 0x0092u, 1));
+
+    uint8_t vxe_rep[64] = {0x04, 0x01, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 82, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(vxe_rep, 64, VAR_KB_ATK_EVISION, 0x0001u, &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* Wrong sequence ID rejected */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_keyboard(vxe_rep, 64, VAR_KB_ATK_EVISION, 0x0002u, &r));
+
+    /* All-zero uninitialized battery+state rejected */
+    uint8_t vxe_zero[64] = {0x04, 0x01, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 0, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_keyboard(vxe_zero, 64, VAR_KB_ATK_EVISION, 0x0001u, &r));
+
+    /* Real 320F:5088 capture: 04 01 7b 1a 00 00 00 00 3c 01 -> 60% charging; 3e 00 -> 62% discharging */
+    uint8_t vxe_real_chg[64] = {0x04, 0x01, 0x7B, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x3C, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(vxe_real_chg, 64, VAR_KB_ATK_EVISION, 0x7B01u, &r));
+    ASSERT_EQ_INT(60, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    uint8_t vxe_real_dis[64] = {0x04, 0x01, 0x7C, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x3E, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(vxe_real_dis, 64, VAR_KB_ATK_EVISION, 0x7C01u, &r));
+    ASSERT_EQ_INT(62, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* EVision fallback variants: cmd=0x00 echo, zeroed req id, full state=3, and 0xFF error rejected */
+    uint8_t vxe_cmd0[64] = {0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 95, 0x03};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(vxe_cmd0, 64, VAR_KB_ATK_EVISION, 0x0001u, &r));
+    ASSERT_EQ_INT(95, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    uint8_t vxe_err[64] = {0x04, 0x01, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 50, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_keyboard(vxe_err, 64, VAR_KB_ATK_EVISION, 0x0001u, &r));
+
+    /* Lofree Hyzen: both cmd 0x1A and cmd 0x00 replies */
+    uint8_t lf_rep[32] = {0x04, 0x00, 0x00, 0x1A, 0x00, 0x00, 0x00, 0x00, 74, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(lf_rep, 32, VAR_KB_LOFREE_HYZEN, 0u, &r));
+    ASSERT_EQ_INT(74, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    lf_rep[3] = 0x00u; lf_rep[8] = 91u; lf_rep[9] = 0x01u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(lf_rep, 32, VAR_KB_LOFREE_HYZEN, 0u, &r));
+    ASSERT_EQ_INT(91, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 2. Lenovo Legion M6X Series (0x17EF:0x61DA/DB/DD/DE/62DD/62DE) */
+    const uint16_t m6x_pids[6] = {0x61DAu, 0x61DBu, 0x61DDu, 0x61DEu, 0x62DDu, 0x62DEu};
+    for (size_t i = 0; i < 6; ++i) {
+        ASSERT_EQ_INT((int)VAR_INDEP_LENOVO_M6X, first_matching_variant(0x17EFu, m6x_pids[i], 0x0001u, 0x0000u, 2));
+        /* Must NEVER hijack system-exclusive mouse (0001:0002) or keyboard (0001:0006) */
+        ASSERT_EQ_INT(-1, first_matching_variant(0x17EFu, m6x_pids[i], 0x0001u, 0x0002u, 0));
+        ASSERT_EQ_INT(-1, first_matching_variant(0x17EFu, m6x_pids[i], 0x0001u, 0x0006u, 1));
+    }
+    /* VoIP Headset 17EF:A07D still routes to VAR_INDEP_LENOVO_VOIP */
+    ASSERT_EQ_INT((int)VAR_INDEP_LENOVO_VOIP, first_matching_variant(0x17EFu, 0xA07Du, 0xFF00u, 0x0001u, 0));
+
+    /* 33-byte Windows-buffered 0x10 GET_INFO reply: charging 87% online */
+    uint8_t m6x_win[33] = {0};
+    m6x_win[0] = 0x00u; m6x_win[1] = 0x10u; m6x_win[2] = 0x00u;
+    m6x_win[13] = 0x01u; /* charge */
+    m6x_win[14] = 87u;   /* battery */
+    m6x_win[15] = 0x01u; /* connect */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_lenovo_m6x(m6x_win, sizeof(m6x_win), &r));
+    ASSERT_EQ_INT(1, r.valid);
+    ASSERT_EQ_INT(87, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 32-byte raw 0x10 GET_INFO reply: discharging 64% online */
+    uint8_t m6x_raw[32] = {0};
+    m6x_raw[0] = 0x10u; m6x_raw[1] = 0x00u;
+    m6x_raw[12] = 0x00u; m6x_raw[13] = 64u; m6x_raw[14] = 0x01u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_lenovo_m6x(m6x_raw, sizeof(m6x_raw), &r));
+    ASSERT_EQ_INT(1, r.valid);
+    ASSERT_EQ_INT(64, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* 33-byte 0x10 offline/asleep (connect=0) */
+    m6x_win[15] = 0x00u; m6x_win[14] = 0u; m6x_win[13] = 0u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_lenovo_m6x(m6x_win, sizeof(m6x_win), &r));
+    ASSERT_EQ_INT(0, r.valid);
+    ASSERT_EQ_INT(1, r.asleep);
+    ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, r.power_state);
+
+    /* 33-byte 0xC0 passive notification: full 73% */
+    uint8_t m6x_c0[33] = {0};
+    m6x_c0[0] = 0x00u; m6x_c0[1] = 0xC0u; m6x_c0[2] = 0x01u; m6x_c0[3] = 73u; m6x_c0[4] = 0x02u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_lenovo_m6x(m6x_c0, sizeof(m6x_c0), &r));
+    ASSERT_EQ_INT(1, r.valid);
+    ASSERT_EQ_INT(73, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    /* 33-byte 0xC2 DPI notification must be ignored */
+    uint8_t m6x_c2[33] = {0};
+    m6x_c2[0] = 0x00u; m6x_c2[1] = 0xC2u; m6x_c2[2] = 0x26u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_lenovo_m6x(m6x_c2, sizeof(m6x_c2), &r));
+
+    /* Real Legion M6X S 2.4G capture from m6x-toolkit (33B Windows buffer): 75% discharging */
+    uint8_t m6x_real[33] = {
+        0x00u,
+        0x10u, 0x00u, 0x01u, 0x0Bu, 0x4Du, 0x36u, 0x30u, 0x33u,
+        0x14u, 0x03u, 0x11u, 0x01u, 0x00u, 0x4Bu, 0x01u
+    };
+    m6x_real[32] = 0x5Bu;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_lenovo_m6x(m6x_real, sizeof(m6x_real), &r));
+    ASSERT_EQ_INT(1, r.valid);
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2254,6 +2383,7 @@ int main(void) {
     test_v120_edifier_hecate();
     test_v123_mchose_qhw_glw_and_flydigi();
     test_v124_rog_kb_and_kind_infer();
+    test_v128_legion_m6x_and_vxe75v2();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

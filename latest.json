@@ -1,9 +1,9 @@
 {
-  "version": "1.2.7",
-  "notes": "v1.2.7：全面优化更新体验：更新弹窗支持多行自动换行与滚轮查看完整更新日志、主程序秒级退出消除“请关闭软件”安装拦截弹窗、静默升级完成后自动重启打开新版。",
-  "sha256": "41EA45569B48D2A963FF35F708F15F12C2C5E765B5C2B5B318128363AD2C0A32",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.7/Octans-Setup-v1.2.7.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.7/Octans-Setup-v1.2.7.exe",
+  "version": "1.2.8",
+  "notes": "v1.2.8：新增联想拯救者 Legion M6X 系列（M6X S / SE / L，2.4G 与有线）鼠标全系电量适配；修复 VGN VXE75 V2 与 EVision FF1C:0092 无线键盘协议偏移及 Interrupt OUT 通道，并支持会话握手回退。",
+  "sha256": "A482B3E71DA2735B4A0CD7B16D61F953D6BE5001EB15CDF29E70CFE9BACB538E",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.8/Octans-Setup-v1.2.8.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.8/Octans-Setup-v1.2.8.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

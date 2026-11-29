@@ -137,7 +137,7 @@ foreach ($src in ($coreSources + $engineSources + @("app\app_main.c"))) {
 
 $linkFlags = @("-mwindows", "-municode", "-nostdlib++", "-Wl,--gc-sections")
 if (-not $DebugBuild) {
-    $linkFlags += "-Wl,-s"
+    $linkFlags += @("-Wl,--icf=safe", "-Wl,-s")
 }
 $allLibs = ($backendLibs + $uiLibs) | Select-Object -Unique
 & clang++ @linkFlags @appObjs $libOut @allLibs -o "build\Octans.exe"

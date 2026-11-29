@@ -1024,23 +1024,34 @@ int octans_proto_parse_keyboard(const uint8_t *buf,
     if (var == VAR_KB_ATK_EVISION && len >= 9u) {
         const uint8_t *p = (buf[0] == 0x04u) ? (buf + 1) : buf;
         size_t avail = (buf[0] == 0x04u) ? (len - 1u) : len;
-        if (avail < 8u) return 0;
-        uint32_t rid = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-                       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-        if (expected_req_id != 0u && rid != expected_req_id) return 0;
-        if (p[4] != 0x1Au || p[6] > 100u) return 0;
-        out->battery_percent = (int8_t)p[6];
-        out->power_state = (p[7] == 1u || p[7] == 2u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+        if (avail < 9u) return 0;
+        uint16_t rid = (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+        if (expected_req_id != 0u &&
+            rid != (uint16_t)(expected_req_id & 0xFFFFu) &&
+            !(p[2] == 0x1Au && rid == 0u)) {
+            return 0;
+        }
+        if ((p[2] != 0x1Au && p[2] != 0x00u) || p[4] != 0x00u || p[5] != 0x00u || p[7] > 100u) {
+            return 0;
+        }
+        if (p[7] == 0u && p[8] == 0u) return 0;
+        out->battery_percent = (int8_t)p[7];
+        out->power_state = (p[8] == 1u || p[8] == 2u) ? OCTANS_PWR_CHARGING
+                         : ((p[8] == 3u) ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
         out->valid = 1;
         return 1;
     }
 
-    if (var == VAR_KB_LOFREE_HYZEN && len >= 9u) {
+    if (var == VAR_KB_LOFREE_HYZEN && len >= 8u) {
         const uint8_t *p = (buf[0] == 0x04u) ? (buf + 1) : buf;
         size_t avail = (buf[0] == 0x04u) ? (len - 1u) : len;
-        if (avail < 8u || p[4] != 0x1Au || p[6] > 100u) return 0;
-        out->battery_percent = (int8_t)p[6];
-        out->power_state = OCTANS_PWR_DISCHARGING;
+        if (avail < 8u) return 0;
+        if ((p[2] != 0x1Au && p[2] != 0x00u) || p[4] != 0x00u || p[5] != 0x00u) return 0;
+        if (p[7] < 1u || p[7] > 100u) return 0;
+        out->battery_percent = (int8_t)p[7];
+        out->power_state = (avail >= 9u && (p[8] == 1u || p[8] == 2u))
+                         ? OCTANS_PWR_CHARGING
+                         : OCTANS_PWR_DISCHARGING;
         out->valid = 1;
         return 1;
     }
@@ -1932,6 +1943,42 @@ int octans_proto_parse_lenovo_voip(const uint8_t *buf, size_t len, octans_proto_
     return 1;
 }
 
+static int apply_lenovo_m6x_status(uint8_t online, uint8_t bat, uint8_t charge, octans_proto_reading_t *out) {
+    if (online == 0u) {
+        out->asleep = 1;
+        out->power_state = OCTANS_PWR_SLEEPING;
+        out->valid = 0;
+        return 1;
+    }
+    if (charge > 2u || bat > 100u || (bat == 0u && charge == 0u)) return 0;
+    out->battery_percent = (int8_t)bat;
+    out->power_state = (charge == 1u) ? OCTANS_PWR_CHARGING
+                     : ((charge == 2u) ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_lenovo_m6x(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 6u) return 0;
+    const uint8_t *r = buf;
+    size_t n = len;
+    if (buf[0] == 0x00u && ((len >= 33u && (buf[1] == 0x10u || buf[1] == 0xC0u)) ||
+                            (len >= 7u && buf[1] == 0xC0u))) {
+        r = buf + 1;
+        n = len - 1u;
+    }
+    if (r[0] == 0x10u) {
+        if (n < 32u || r[1] != 0x00u) return 0;
+        if (r[14] > 1u) return 0;
+        return apply_lenovo_m6x_status(r[14], r[13], r[12], out);
+    }
+    if (r[0] == 0xC0u) {
+        if (n < 6u) return 0;
+        return apply_lenovo_m6x_status(r[1], r[2], r[3], out);
+    }
+    return 0;
+}
+
 int octans_proto_parse_sony_inzone_buds(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 20u || buf[0] != 0x02u || buf[1] != 0x12u || buf[2] != 0x04u) return 0;
     uint8_t right = buf[14];
@@ -2557,6 +2604,9 @@ int octans_proto_parse_indep(const uint8_t *buf,
     case VAR_INDEP_LENOVO_VOIP:
         return octans_proto_parse_lenovo_voip(buf, len, out);
 
+    case VAR_INDEP_LENOVO_M6X:
+        return octans_proto_parse_lenovo_m6x(buf, len, out);
+
     case VAR_INDEP_SONY_INZONE_BUDS:
         return octans_proto_parse_sony_inzone_buds(buf, len, out);
 
@@ -2604,6 +2654,7 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
     if (pid != 0xFFFFu && pid != info->pid) return 0;
     if (up != 0u && up != info->usage_page) return 0;
     if (u != 0u && u != info->usage) return 0;
+    if (e->variant == VAR_INDEP_LENOVO_M6X && info->usage != 0x0000u) return 0;
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
     return 1;
 }
@@ -3298,10 +3349,53 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             }
-        } else if ((e->variant == VAR_KB_ATK_EVISION || e->variant == VAR_KB_LOFREE_HYZEN) && dev.output_len >= 32) {
-            size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 32u;
-            req[0] = 0x04u; req[1] = 0x01u; req[5] = 0x1Au;
-            ok = send_and_read_loop(&dev, 0, req, olen, 4, 120u, wrap_parse_kb, &var, out);
+        } else if ((e->variant == VAR_KB_ATK_EVISION || e->variant == VAR_KB_LOFREE_HYZEN) &&
+                   dev.output_len >= 32u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            if (e->variant == VAR_KB_ATK_EVISION) {
+                memset(req, 0, olen);
+                req[0] = 0x04u;
+                req[1] = 0x01u;
+                req[3] = 0x1Au;
+                if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                    octans_hid_write_output(&dev, req, olen) == 0) {
+                    for (int t = 0; t < 5; ++t) {
+                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                        if (n >= 9 && octans_proto_parse_keyboard(resp, (size_t)n, var, 0x0001u, out)) {
+                            ok = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!ok) {
+                memset(req, 0, olen);
+                req[0] = 0x04u;
+                req[3] = 0x01u; /* session START */
+                if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                    octans_hid_write_output(&dev, req, olen) == 0) {
+                    (void)octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                    memset(req, 0, olen);
+                    req[0] = 0x04u;
+                    req[3] = 0x1Au; /* GET_BATTERY */
+                    if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                        octans_hid_write_output(&dev, req, olen) == 0) {
+                        for (int t = 0; t < 5; ++t) {
+                            int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                            if (n >= 8 && octans_proto_parse_keyboard(resp, (size_t)n, var, 0u, out)) {
+                                ok = 1;
+                                break;
+                            }
+                        }
+                    }
+                    memset(req, 0, olen);
+                    req[0] = 0x04u;
+                    req[3] = 0x02u; /* session END */
+                    if (octans_hid_write_output_intr(&dev, req, olen) != 0) {
+                        (void)octans_hid_write_output(&dev, req, olen);
+                    }
+                }
+            }
         } else if (e->variant == VAR_KB_KEYCHRON && dev.feature_len >= 64) {
             size_t flen = dev.feature_len <= sizeof(req) ? dev.feature_len : 64u;
             req[0] = 0xB3u; req[1] = 0x06u;
@@ -3850,6 +3944,29 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 for (int a = 0; a < 4; ++a) {
                     int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
                     if (n >= 8 && octans_proto_parse_lenovo_voip(resp, (size_t)n, out)) { ok = 1; break; }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_LENOVO_M6X &&
+                   info->usage_page == 0x0001u && info->usage == 0x0000u &&
+                   (dev.output_len == 32u || dev.output_len == 33u) &&
+                   (dev.input_len == 32u || dev.input_len == 33u) &&
+                   dev.can_read) {
+            size_t olen = dev.output_len;
+            memset(req, 0, olen);
+            req[(olen == 33u) ? 1u : 0u] = 0x10u; /* GET_INFO */
+            for (int attempt = 0; attempt < 2 && !ok; ++attempt) {
+                if (attempt > 0) Sleep(40);
+                if (octans_hid_write_output_intr(&dev, req, olen) != 0 &&
+                    octans_hid_write_output(&dev, req, olen) != 0) {
+                    break;
+                }
+                for (int a = 0; a < 6; ++a) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 220u);
+                    if (n <= 0) break;
+                    if (octans_proto_parse_lenovo_m6x(resp, (size_t)n, out)) {
+                        ok = 1;
+                        break;
+                    }
                 }
             }
         } else if (e->variant == VAR_INDEP_EPOS_H3PRO && dev.output_len >= 107u && dev.can_read) {
