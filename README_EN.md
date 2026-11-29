@@ -26,6 +26,7 @@
 
 <p align="center">
   <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.7/Octans-Setup-v1.2.7.exe"><img alt="Download v1.2.7" src="https://img.shields.io/badge/download-v1.2.7-E05D44"></a>
+  <a href="https://github.com/s0ng1v/Octans/releases"><img alt="Total Downloads" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-en.json"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-007EC6"></a>
   <img alt="Platform Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-007EC6">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/CPU-0%25-44CC11">
@@ -33,11 +34,11 @@
 </p>
 
 <p align="center">
-  <img alt="Octans Real-time Wireless Peripheral Battery Overview" src="assets/screenshots/octans-banner.png" width="100%">
+  <img alt="Octans Real-time Wireless Peripheral Battery Overview" src="assets/screenshots/octans-banner-en.png" width="100%">
 </p>
 
 <p align="center">
-  <img alt="Octans / Nebula / Pulsar Three Tray Icon Styles Comparison" src="assets/screenshots/octans-styles.png" width="100%">
+  <img alt="Octans / Nebula / Pulsar Three Tray Icon Styles Comparison" src="assets/screenshots/octans-styles-en.png" width="100%">
 </p>
 
 ---
