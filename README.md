@@ -26,7 +26,7 @@
 
 <p align="center">
   <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.7/Octans-Setup-v1.2.7.exe"><img alt="Download v1.2.7" src="https://img.shields.io/badge/download-v1.2.7-E05D44"></a>
-  <a href="https://github.com/s0ng1v/Octans/releases"><img alt="总下载量" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-zh.json"></a>
+  <a href="https://github.com/s0ng1v/Octans/releases"><img alt="Total Downloads" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-en.json"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-007EC6"></a>
   <img alt="Platform Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-007EC6">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/CPU-0%25-44CC11">

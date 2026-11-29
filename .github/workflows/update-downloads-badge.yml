@@ -99,7 +99,7 @@ jobs:
 
           write_json("downloads-zh.json", {
               "schemaVersion": 1,
-              "label": "总下载量",
+              "label": "downloads",
               "message": msg,
               "color": "10B981",
               "logoSvg": logo_svg,
