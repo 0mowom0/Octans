@@ -2717,6 +2717,84 @@ static void test_tier2_70plus_brands(void) {
     ASSERT_EQ_INT((int)VAR_INDEP_JBL_FEATURE, first_matching_variant(0x0ECBu, 0x2069u, 0xFF13u, 0x0001u, 3));
 }
 
+static void test_v1210_bt_live_and_kind(void) {
+    /* 1. Disconnected BLE Xbox controller with stale Windows-cached 100% must be hidden */
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(0, -1, 0, 100));
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(-1, -1, 0, 100));
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(0, -1, 1, 100)); /* WinRT authoritative Disconnected */
+
+    /* 2. Live connected BLE Xbox controller is shown */
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(1, -1, 1, 75));
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(-1, -1, 1, 75));
+
+    /* 3. Connected classic BT headset with flickering PnP flag stays shown */
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(1, 1, 0, 80));
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(-1, 1, 0, 80));
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(0, 1, 0, 80)); /* Dual-mode connected on classic */
+
+    /* 4. Disconnected classic BT headset & invalid battery values are hidden */
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(0, 0, 0, 90));
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(-1, 0, 0, 90));
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(1, 1, 1, 0));
+    ASSERT_EQ_INT(0, octans_bt_is_live_connected(1, 1, 1, 101));
+
+    /* 5. Fallback when OS exposes no connection flags */
+    ASSERT_EQ_INT(1, octans_bt_is_live_connected(-1, -1, -1, 60));
+
+    /* 6. Bluetooth device kind inference (Xbox gamepad, earbuds, headset, mouse, kb, CoD) */
+    ASSERT_EQ_INT(OCTANS_DEV_GAMEPAD, octans_bt_infer_kind(L"Xbox Wireless Controller", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_GAMEPAD, octans_bt_infer_kind(L"DualSense Wireless Controller", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_EARBUDS, octans_bt_infer_kind(L"AirPods Pro", 0x240404u, 1, 1));
+    ASSERT_EQ_INT(OCTANS_DEV_HEADSET, octans_bt_infer_kind(L"WH-1000XM5", 0x240404u, 1, 1));
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE,   octans_bt_infer_kind(L"MX Master 3S", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_KEYBOARD, octans_bt_infer_kind(L"Keychron K3 Pro", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_SPEAKER, octans_bt_infer_kind(L"SoundLink Mini", 0u, 0, 1));
+    ASSERT_EQ_INT(OCTANS_DEV_STYLUS,  octans_bt_infer_kind(L"Surface Pen", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_GAMEPAD, octans_bt_infer_kind(L"Generic Device", 0x002508u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE,   octans_bt_infer_kind(L"Generic Device", 0x002580u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_KEYBOARD, octans_bt_infer_kind(L"Generic Device", 0x002540u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_SPEAKER, octans_bt_infer_kind(L"Generic Audio", 0x240414u, 0, 1));
+    ASSERT_EQ_INT(OCTANS_DEV_HEADSET, octans_bt_infer_kind(L"Generic Audio", 0u, 0, 1));
+    ASSERT_EQ_INT(OCTANS_DEV_OTHER,   octans_bt_infer_kind(L"Unknown BLE Sensor", 0u, 0, 0));
+
+    /* 7. Pure bt:* slot is pruned promptly on disconnect while 2.4G slot keeps sleeping retention */
+    octans_merge_state_t m;
+    octans_merge_init(&m);
+    octans_proto_reading_t batch[2];
+    octans_reading_init(&batch[0]);
+    batch[0].valid = 1;
+    batch[0].kind = OCTANS_DEV_GAMEPAD;
+    batch[0].conn = OCTANS_CONN_BLUETOOTH;
+    batch[0].power_state = OCTANS_PWR_DISCHARGING;
+    batch[0].battery_percent = 70;
+    wcscpy(batch[0].brand, L"Bluetooth");
+    wcscpy(batch[0].name, L"Xbox Wireless Controller");
+    strcpy(batch[0].stable_id, "bt:aabbccddeeff");
+
+    octans_reading_init(&batch[1]);
+    batch[1].valid = 1;
+    batch[1].vid = 0x3554;
+    batch[1].pid = 0xF5D5;
+    batch[1].kind = OCTANS_DEV_MOUSE;
+    batch[1].conn = OCTANS_CONN_DONGLE_24G;
+    batch[1].power_state = OCTANS_PWR_DISCHARGING;
+    batch[1].battery_percent = 65;
+    wcscpy(batch[1].brand, L"VXE");
+    wcscpy(batch[1].name, L"VXE R1 NearLink");
+    strcpy(batch[1].stable_id, "compx:3554:f5d5");
+
+    octans_merge_apply(&m, batch, 2, 1000ULL);
+    octans_device_view_t views[8];
+    ASSERT_EQ_INT(2, octans_merge_export(&m, views, 8));
+
+    /* Disconnect both: BT Xbox disappears immediately, 2.4G VXE stays sleeping */
+    octans_merge_apply(&m, NULL, 0, 16000ULL);
+    size_t n = octans_merge_export(&m, views, 8);
+    ASSERT_EQ_INT(1, n);
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE, views[0].kind);
+    ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, views[0].power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2739,6 +2817,7 @@ int main(void) {
     test_v128_legion_m6x_and_vxe75v2();
     test_tier1_verified_brands();
     test_tier2_70plus_brands();
+    test_v1210_bt_live_and_kind();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

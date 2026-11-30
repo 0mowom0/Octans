@@ -1,9 +1,9 @@
 {
-  "version": "1.2.9",
-  "notes": "v1.2.9：支持品牌总数突破 75 家（覆盖 70+ 主流外设品牌）：新增水月雨 MOONDROP、盖世小鸡 GameSir（Cyclone 2 / Nova 2 Lite 2.4G 精确电量）、北通 KP40D 2.4G、微星 MSI、酷冷至尊 Cooler Master、樱桃 Cherry、Finalmouse ULX、Jabra、Poly BT600、Turtle Beach、Skullcandy、多彩 Delux、英菲克 Inphic、唯硕 Waizowl、高斯 GANSS、宜丽客 ELECOM、NVIDIA SHIELD、Amazon Luna、SInput 等 23 家实证品牌协议；同步补全华硕 ROG/TUF 无线耳机、海盗船 K65 PLUS/Void v2/Virtuoso/HS80、赛睿 Apex Pro 键盘/Nova 5/Arctis 7/9/GameBuds X、HyperX Cloud II Kingston 版与攻击鲨 R1/X3 Max 协议修复。",
-  "sha256": "DC1B2D10364745B60451BFE619CB0D637DB6DBFDDEA08E89730774222847BAF1",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe",
+  "version": "1.2.10",
+  "notes": "v1.2.10：修复蓝牙设备（如 Xbox 无线手柄等 BLE 外设）未连接时因 Windows 保留旧缓存电量导致误显示 100% 的问题：新增纯原生 C11 WinRT + bthprops + DEVPKEY_Aep_IsConnected 多层实时连接态校验，断连后自动隐藏不误报；同时新增蓝牙设备品类与图标识别（支持蓝牙手柄、TWS 耳机、鼠标、键盘、音箱与触控笔）。",
+  "sha256": "75AB4DB0C9460D64344DD89EDE49184D6C3407E54B9F0F40F804CE26AAEBED3F",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.10/Octans-Setup-v1.2.10.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.10/Octans-Setup-v1.2.10.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

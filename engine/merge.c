@@ -415,7 +415,10 @@ void octans_merge_apply(octans_merge_state_t *m,
     for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
         if (!m->slots[i].in_use) continue;
         if (!updated_this_tick[i]) {
-            if (m->slots[i].last_valid_ms > 0 &&
+            /* Pure Windows Bluetooth slots (bt:*) are gated by live connection state;
+             * drop them promptly on disconnect rather than lingering 5 min as sleeping. */
+            if (!is_bt_id(m->slots[i].view.id) &&
+                m->slots[i].last_valid_ms > 0 &&
                 (now_ms - m->slots[i].last_valid_ms) <= OCTANS_ASLEEP_KEEP_MS) {
                 m->slots[i].view.power_state = OCTANS_PWR_SLEEPING;
             } else {

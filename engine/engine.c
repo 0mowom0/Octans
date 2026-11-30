@@ -313,7 +313,10 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
         octans_proto_reading_t r;
         octans_reading_init(&r);
         r.valid = 1;
-        r.kind = bts[i].is_handsfree ? OCTANS_DEV_HEADSET : OCTANS_DEV_OTHER;
+        r.kind = octans_bt_infer_kind(bts[i].name,
+                                      bts[i].class_of_device,
+                                      bts[i].is_handsfree,
+                                      bts[i].has_audio_service);
         r.conn = OCTANS_CONN_BLUETOOTH;
         r.power_state = OCTANS_PWR_DISCHARGING;
         r.battery_percent = bts[i].battery_percent;
@@ -714,8 +717,9 @@ int octans_probe_run(const octans_probe_opts_t *opts, FILE *out) {
             char name_u8[192], id_u8[256];
             octans_wide_to_utf8(bts[i].name, name_u8, sizeof(name_u8));
             octans_wide_to_utf8(bts[i].instance_id, id_u8, sizeof(id_u8));
-            fprintf(out, "  [BT %zu] name=\"%s\" batt=%d%% hf=%d id=%s\n",
-                    i, name_u8, (int)bts[i].battery_percent, bts[i].is_handsfree, id_u8);
+            fprintf(out, "  [BT %zu] name=\"%s\" batt=%d%% ble=%d hf=%d cod=0x%06X id=%s\n",
+                    i, name_u8, (int)bts[i].battery_percent, bts[i].is_ble,
+                    bts[i].is_handsfree, (unsigned)bts[i].class_of_device, id_u8);
         }
     }
 
