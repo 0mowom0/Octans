@@ -1566,7 +1566,7 @@ static void test_v110_leobog_darmoshark_and_audit(void) {
     ASSERT_EQ_INT(1, octans_proto_parse_corsair_bragi(bragi_win, sizeof(bragi_win), &bragi_raw));
     ASSERT_EQ_INT(850, (int)bragi_raw);
 
-    const uint8_t void_win[6] = {0x00, 0x64, 0x00, 77, 0x00, 0x04};
+    const uint8_t void_win[6] = {0x00, 0x64, 0x00, 77, 0xB1, 0x04};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_corsair_void_elite(void_win, sizeof(void_win), &r));
     ASSERT_EQ_INT(77, r.battery_percent);
@@ -2364,6 +2364,359 @@ static void test_v128_legion_m6x_and_vxe75v2(void) {
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
 }
 
+static void test_tier1_verified_brands(void) {
+    octans_proto_reading_t r;
+
+    /* 1. Inphic In9 Pro (1D57:FA65) & Attack Shark R1 (0x10) / X3 Max (0x4E) Beken fixes */
+    ASSERT_EQ_INT((int)VAR_INDEP_BEKEN_PUSH, first_matching_variant(0x1D57u, 0xFA65u, 0x000Au, 0x0000u, 2));
+    const uint8_t inphic_75[8] = {0x03, 0x95, 0x40, 0x01, 0x4B, 0, 0, 0}; /* INPHIC HUB #160: 75% */
+    octans_reading_init(&r);
+    wcscpy(r.name, L"Inphic Wireless Mouse");
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(inphic_75, sizeof(inphic_75), &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Inphic In9 Pro"));
+
+    const uint8_t inphic_full[8] = {0x03, 0x95, 0x40, 0x02, 0x00, 0, 0, 0}; /* full = 100% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(inphic_full, sizeof(inphic_full), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    const uint8_t as_r1[8] = {0x03, 0x10, 0x40, 0x01, 0x09, 0, 0, 0}; /* #69: R1 90% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(as_r1, sizeof(as_r1), &r));
+    ASSERT_EQ_INT(90, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    const uint8_t as_x3m[8] = {0x03, 0x4E, 0x40, 0x01, 0x1E, 0, 0, 0}; /* #228: X3 Max 30% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(as_x3m, sizeof(as_x3m), &r));
+    ASSERT_EQ_INT(30, r.battery_percent);
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Attack Shark X3 Max"));
+
+    /* 2. Beitong KP40D 2.4G (20BC:515C) real USBPcap frames */
+    ASSERT_EQ_INT((int)VAR_INDEP_BEITONG_KP40, first_matching_variant(0x20BCu, 0x515Cu, 0x00FFu, 0x0003u, 1));
+    uint8_t bt_dis[64] = {0x02, 0x15, 68, 0x00, 0x50};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beitong_kp40(bt_dis, sizeof(bt_dis), &r));
+    ASSERT_EQ_INT(68, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    uint8_t bt_chg[64] = {0x02, 0x15, 82, 0x00, 0x51};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beitong_kp40(bt_chg, sizeof(bt_chg), &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t bt_bad[64] = {0x02, 0x15, 82, 0x00, 0x00};
+    ASSERT_EQ_INT(0, octans_proto_parse_beitong_kp40(bt_bad, sizeof(bt_bad), &r));
+
+    /* 3. Finalmouse UltralightX (361D:0100) XPanel protocol */
+    ASSERT_EQ_INT((int)VAR_INDEP_FINALMOUSE_ULX, first_matching_variant(0x361Du, 0x0100u, 0xFF00u, 0x0001u, 1));
+    uint8_t fm_req[64];
+    octans_proto_build_finalmouse(38u, fm_req, sizeof(fm_req));
+    ASSERT_EQ_INT(0x04, fm_req[0]);
+    ASSERT_EQ_INT(0x02, fm_req[1]);
+    ASSERT_EQ_INT(0xA6, fm_req[2]); /* 0x80 | 38 */
+    const uint8_t fm_soc[8] = {0x05, 0x05, 38, 3, 76, 0x34, 0x0F, 0}; /* 76%, 3892 mV */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_finalmouse(fm_soc, sizeof(fm_soc), 38u, &r));
+    ASSERT_EQ_INT(76, r.battery_percent);
+    ASSERT_EQ_INT(3892, (int)r.voltage_mv);
+    const uint8_t fm_vbat[8] = {0x05, 0x04, 5, 2, 0x28, 0x0F, 0, 0}; /* 3880 mV -> 50% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_finalmouse(fm_vbat, sizeof(fm_vbat), 5u, &r));
+    ASSERT_EQ_INT(50, r.battery_percent);
+    const uint8_t fm_chg[6] = {0x05, 0x03, 37, 1, 1, 0};
+    ASSERT_EQ_INT(1, octans_proto_parse_finalmouse(fm_chg, sizeof(fm_chg), 37u, &r));
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    const uint8_t fm_off[6] = {0x05, 0x03, 36, 1, 0, 0};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_finalmouse(fm_off, sizeof(fm_off), 36u, &r));
+    ASSERT_EQ_INT(1, r.asleep);
+
+    /* 4. Jabra Link 380/390 (0B0E) GNP protocol (real Link 380 + Evolve2 65 capture) */
+    ASSERT_EQ_INT((int)VAR_INDEP_JABRA_GNP, first_matching_variant(0x0B0Eu, 0x24C7u, 0xFF00u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_INDEP_JABRA_GNP, first_matching_variant(0x0B0Eu, 0x2E57u, 0xFF00u, 0x0001u, 3));
+    uint8_t jb_req[64];
+    octans_proto_build_jabra(0x21u, 0x12u, 0x02u, jb_req);
+    ASSERT_EQ_INT(0x05, jb_req[0]);
+    ASSERT_EQ_INT(0x04, jb_req[1]);
+    ASSERT_EQ_INT(0x46, jb_req[4]);
+    const uint8_t jb_batt[10] = {0x05, 0x00, 0x04, 0x21, 0xC8, 0x12, 0x02, 0x04, 0x15, 0x00}; /* 21% */
+    int nak = 0;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_jabra(jb_batt, sizeof(jb_batt), 0x21u, 0x12u, 0x02u, &r, &nak));
+    ASSERT_EQ_INT(21, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    const uint8_t jb_name[24] = {0x05, 0x00, 0x04, 0x22, 0xD7, 0x02, 0x00, 16,
+                                 'J','a','b','r','a',' ','E','v','o','l','v','e','2',' ','6','5'};
+    ASSERT_EQ_INT(1, octans_proto_parse_jabra(jb_name, sizeof(jb_name), 0x22u, 0x02u, 0x00u, &r, &nak));
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Jabra Evolve2 65"));
+    const uint8_t jb_nak[8] = {0x05, 0x00, 0x04, 0x23, 0xC6, 0xFE, 0x00, 0x00};
+    ASSERT_EQ_INT(0, octans_proto_parse_jabra(jb_nak, sizeof(jb_nak), 0x23u, 0x12u, 0x02u, &r, &nak));
+    ASSERT_EQ_INT(1, nak);
+
+    /* 5. Skullcandy PLYR / Crusher PLYR 720 (34F0) Airoha RACE (real #104 ack + ind in same report) */
+    ASSERT_EQ_INT((int)VAR_INDEP_SKULLCANDY_RACE, first_matching_variant(0x34F0u, 0x3210u, 0xFF13u, 0x0001u, 3));
+    const uint8_t sc_rep[20] = {
+        0x07, 0x10, 0x80,
+        0x05, 0x5B, 0x03, 0x00, 0xD6, 0x0C, 0x00,             /* 0x5B ACK */
+        0x05, 0x5D, 0x05, 0x00, 0xD6, 0x0C, 0x00, 0x00, 0x46, /* 0x5D IND: 70% */
+        0x00
+    };
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_skullcandy(sc_rep, sizeof(sc_rep), &r));
+    ASSERT_EQ_INT(70, r.battery_percent);
+
+    /* 6. Turtle Beach Stealth Pro II / Stealth 700 Gen 3 / Atlas Air (10F5) */
+    ASSERT_EQ_INT((int)VAR_INDEP_TURTLEBEACH_GSI, first_matching_variant(0x10F5u, 0x229Bu, 0xFF13u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_INDEP_TURTLEBEACH_GSI, first_matching_variant(0x10F5u, 0x2250u, 0xFF13u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_INDEP_TURTLEBEACH_GSI, first_matching_variant(0x10F5u, 0x225Eu, 0xFF13u, 0x0001u, 3));
+    const char *tb_json = "\x05\x5B{\"OR\":\"GSI\",\"KVP\":{\"220\":\"My Headset\",\"240\":\"86\",\"250\":\"1\"}}";
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_turtlebeach_stream((const uint8_t *)tb_json, strlen(tb_json), 1, &r));
+    ASSERT_EQ_INT(86, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    /* On Stealth 700 Gen 3 (allow_charging=0), key 250 must not mark charging */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_turtlebeach_stream((const uint8_t *)tb_json, strlen(tb_json), 0, &r));
+    ASSERT_EQ_INT(86, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* 7. Poly / Plantronics BT600 (047F:02EE/02F7) */
+    ASSERT_EQ_INT((int)VAR_INDEP_POLY_BT600, first_matching_variant(0x047Fu, 0x02EEu, 0xFFA2u, 0x0003u, 3));
+    uint8_t poly_req[64];
+    octans_proto_build_poly_bt600(0x02u, 0x0Au, 0x1Au, 0x20u, poly_req);
+    ASSERT_EQ_INT(0x07, poly_req[0]);
+    ASSERT_EQ_INT(0x06, poly_req[4]);
+    ASSERT_EQ_INT(0x20, poly_req[5]);
+    const uint8_t poly_rep[16] = {0x07, 0x01, 0x01, 0x10, 0x0B, 0x02, 0x00, 0x00, 0x03, 0x0A, 0x1A, 0x08, 0x0B, 0x01, 0, 0};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_poly_bt600(poly_rep, sizeof(poly_rep), &r));
+    ASSERT_EQ_INT(80, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 8. NVIDIA SHIELD Controller (0955:7214) Linux hid-nvidia-shield */
+    ASSERT_EQ_INT((int)VAR_INDEP_NVIDIA_SHIELD, first_matching_variant(0x0955u, 0x7214u, 0x0001u, 0x0005u, 0));
+    uint8_t sh_batt[33] = {0x03, 0x07, 0x00};
+    sh_batt[14] = 64u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_nvidia_shield(sh_batt, sizeof(sh_batt), 0x07u, &r));
+    ASSERT_EQ_INT(64, r.battery_percent);
+    uint8_t sh_chg[33] = {0x03, 0x3A, 0x00, 0x01, 0x01, 0x02};
+    ASSERT_EQ_INT(1, octans_proto_parse_nvidia_shield(sh_chg, sizeof(sh_chg), 0x3Au, &r));
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 9. Corsair Dark Core / K65 PLUS 5-byte Bragi + Void v2/Virtuoso/HS80 routing + Void Elite offline */
+    ASSERT_EQ_INT((int)VAR_CORSAIR_BRAGI, first_matching_variant(0x1B1Cu, 0x2B07u, 0xFF42u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_CORSAIR_HEADSET_V2, first_matching_variant(0x1B1Cu, 0x2A08u, 0xFF42u, 0x0001u, 4));
+    ASSERT_EQ_INT((int)VAR_CORSAIR_HEADSET_V2, first_matching_variant(0x1B1Cu, 0x0A40u, 0xFF42u, 0x0001u, 3));
+    const uint8_t dc_bragi[8] = {0x01, 0x02, 0x00, 0x26, 0x02, 0, 0, 0}; /* #56 Dark Core: 550 -> 55% */
+    uint16_t braw = 0;
+    ASSERT_EQ_INT(1, octans_proto_parse_corsair_bragi(dc_bragi, sizeof(dc_bragi), &braw));
+    ASSERT_EQ_INT(550, (int)braw);
+    const uint8_t void_off[5] = {0x64, 0x00, 0x00, 0xB1, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_corsair_void_elite(void_off, sizeof(void_off), &r));
+    ASSERT_EQ_INT(1, r.offline);
+
+    /* 10. HyperX Cloud II Kingston (0951:1718) FF13 62B protocol */
+    ASSERT_EQ_INT((int)VAR_HX_KINGSTON, first_matching_variant(0x0951u, 0x1718u, 0xFF13u, 0x0001u, 3));
+    const uint8_t hx_k_lvl[8] = {0x0B, 0x00, 0xBB, 0x02, 0x00, 0x00, 0x00, 88};
+    const uint8_t hx_k_chg[8] = {0x0B, 0x00, 0xBB, 0x03, 0x01, 0x00, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_hyperx(hx_k_lvl, sizeof(hx_k_lvl), VAR_HX_KINGSTON, &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(1, octans_proto_parse_hyperx(hx_k_chg, sizeof(hx_k_chg), VAR_HX_KINGSTON, &r));
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 11. SteelSeries Nova 7 link check + Nova 5 + Arctis 7+ / 7 / 9 / Pro Wireless / GameBuds X */
+    ASSERT_EQ_INT((int)VAR_SS_GAMEBUDS, first_matching_variant(0x1038u, 0x2317u, 0xFFC0u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_SS_NOVA5, first_matching_variant(0x1038u, 0x2232u, 0xFFC0u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_SS_ARCTIS7_PLUS, first_matching_variant(0x1038u, 0x220Eu, 0xFFC0u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_SS_ARCTIS7, first_matching_variant(0x1038u, 0x12ADu, 0xFF43u, 0x0202u, 5));
+    ASSERT_EQ_INT(-1, first_matching_variant(0x1038u, 0x12ADu, 0x000Cu, 0x0001u, 5)); /* non-vendor ignored */
+    const uint8_t n7_stale[4] = {0xB0, 0x02, 85, 0x03}; /* link=02 -> off/stale, must reject */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_steelseries(n7_stale, sizeof(n7_stale), VAR_SS_NOVA7, &r));
+    const uint8_t n5_ok[5] = {0xB0, 0x03, 0x00, 72, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_steelseries(n5_ok, sizeof(n5_ok), VAR_SS_NOVA5, &r));
+    ASSERT_EQ_INT(72, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    const uint8_t a7p_ok[4] = {0xB0, 0x03, 3, 0x00}; /* 75% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_steelseries(a7p_ok, sizeof(a7p_ok), VAR_SS_ARCTIS7_PLUS, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    const uint8_t a9_ok[5] = {0xAA, 0x01, 0x00, 0x7F, 0x01}; /* 50% charging */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_steelseries(a9_ok, sizeof(a9_ok), VAR_SS_ARCTIS9, &r));
+    ASSERT_EQ_INT(50, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+}
+
+static void test_tier2_70plus_brands(void) {
+    octans_proto_reading_t r;
+
+    /* 1. MOONDROP GM01 Pro (35D8:0133) HeadsetControl protocol */
+    ASSERT_EQ_INT((int)VAR_INDEP_MOONDROP_GM01, first_matching_variant(0x35D8u, 0x0133u, 0x000Cu, 0x0001u, 3));
+    uint8_t md_link[16] = {0x4B, 0x80, 0x31, 0x01, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(2, octans_proto_parse_moondrop_gm01(md_link, sizeof(md_link), 0x31u, &r));
+    uint8_t md_off[16] = {0x4B, 0x80, 0x31, 0x01, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_moondrop_gm01(md_off, sizeof(md_off), 0x31u, &r));
+    ASSERT_EQ_INT(1, r.offline);
+    uint8_t md_batt[16] = {0x4B, 0x80, 0x27, 0x06, 0, 0, 0, 0, 0, 83};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_moondrop_gm01(md_batt, sizeof(md_batt), 0x27u, &r));
+    ASSERT_EQ_INT(83, r.battery_percent);
+
+    /* 2. GameSir Cyclone 2 (0xFFF0) & Nova 2 Lite (0xFF7A) */
+    ASSERT_EQ_INT((int)VAR_INDEP_GAMESIR_C2, first_matching_variant(0x3537u, 0x100Bu, 0xFFF0u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_GAMESIR_N2L, first_matching_variant(0x3537u, 0x1098u, 0xFF7Au, 0x0001u, 2));
+    uint8_t gs_c2[64] = {0};
+    gs_c2[0] = 0x12u; gs_c2[1] = 0x80u; gs_c2[35] = 1u; gs_c2[36] = 64u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_gamesir_c2(gs_c2, sizeof(gs_c2), &r));
+    ASSERT_EQ_INT(64, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t gs_idle[64] = {0x12}; /* all-zero sticks = idle dongle, must reject */
+    ASSERT_EQ_INT(0, octans_proto_parse_gamesir_c2(gs_idle, sizeof(gs_idle), &r));
+    uint8_t gs_n2l[65] = {0};
+    gs_n2l[1] = 0x01u; gs_n2l[19] = 78u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_gamesir_n2l(gs_n2l, sizeof(gs_n2l), &r));
+    ASSERT_EQ_INT(78, r.battery_percent);
+    gs_n2l[19] = 0xFFu;
+    ASSERT_EQ_INT(2, octans_proto_parse_gamesir_n2l(gs_n2l, sizeof(gs_n2l), &r));
+
+    /* 3. MSI VERSA 300 Elite (0DB0:9E22) & VERSA PRO (0DB0:1FC6) */
+    ASSERT_EQ_INT((int)VAR_INDEP_MSI_VERSA, first_matching_variant(0x0DB0u, 0x9E22u, 0xFF0Du, 0x00B0u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_MSI_VERSA, first_matching_variant(0x0DB0u, 0x1FC6u, 0x00FFu, 0x0001u, 1));
+    uint8_t msi_300[16] = {0x0F, 0x20}; msi_300[14] = (uint8_t)(0x80u | 62u);
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_msi_versa(msi_300, sizeof(msi_300), 0x9E22u, &r));
+    ASSERT_EQ_INT(62, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t msi_pro[12] = {0, 0, 0, 0, 0, 0, 0x05, 0, 91, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_msi_versa(msi_pro, sizeof(msi_pro), 0x1FC6u, &r));
+    ASSERT_EQ_INT(91, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 4. Cooler Master MM712/MM731 (2516) */
+    ASSERT_EQ_INT((int)VAR_INDEP_CM_MM712, first_matching_variant(0x2516u, 0x01B7u, 0xFF0Au, 0x0001u, 3));
+    uint8_t cm_rep[16] = {0x47, 0x81, 0x01}; cm_rep[10] = 55u; cm_rep[11] = 1u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_cm_mm712(cm_rep, sizeof(cm_rep), &r));
+    ASSERT_EQ_INT(55, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 5. Cherry MX 3.0S Wireless (046A:00EA) */
+    ASSERT_EQ_INT((int)VAR_KB_CHERRY_EVISION, first_matching_variant(0x046Au, 0x00EAu, 0xFF1Cu, 0x0092u, 1));
+    const uint8_t ch_rep[10] = {0x04, 0x72, 0x00, 0x1A, 0x03, 0x00, 0x00, 0x00, 84, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(ch_rep, sizeof(ch_rep), VAR_KB_CHERRY_EVISION, 0u, &r));
+    ASSERT_EQ_INT(84, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 6. Delux M800 Pro (248A:5B2F) */
+    ASSERT_EQ_INT((int)VAR_INDEP_DELUX_M800, first_matching_variant(0x248Au, 0x5B2Fu, 0xFF00u, 0x0001u, 1));
+    uint8_t dlx[24] = {0x0C, 0x01, 0x20}; dlx[18] = 100u; dlx[19] = 2u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_delux_m800(dlx, sizeof(dlx), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    /* 7. Waizowl OGM 8K (1915:0728) reuses Nordic 0xFF0A */
+    ASSERT_EQ_INT((int)VAR_INDEP_DARMOSHARK_NORDIC, first_matching_variant(0x1915u, 0x0728u, 0xFF0Au, 0x0001u, 2));
+
+    /* 8. GANSS GS3075T (0C45:FEFE) & Red Square Alumix TKL (342D:E411) product-guarded before VIA */
+    octans_hid_info_t g_info;
+    memset(&g_info, 0, sizeof(g_info));
+    g_info.vid = 0x0C45u; g_info.pid = 0xFEFEu; g_info.usage_page = 0xFF60u; g_info.usage = 0x0061u;
+    wcscpy(g_info.product, L"GANSS GS3075T Wireless");
+    int g_var = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &g_info)) { g_var = (int)g_protocols[i].variant; break; }
+    }
+    ASSERT_EQ_INT((int)VAR_KB_GANSS_GS3075T, g_var);
+    uint8_t gs_rep[33] = {0x00, 0x55, 0x10, 0x18}; gs_rep[26] = 66u; gs_rep[27] = 2u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_ganss_gs3075t(gs_rep, sizeof(gs_rep), &r));
+    ASSERT_EQ_INT(66, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    octans_hid_info_t rs_info;
+    memset(&rs_info, 0, sizeof(rs_info));
+    rs_info.vid = 0x342Du; rs_info.pid = 0xE411u; rs_info.usage_page = 0xFF60u; rs_info.usage = 0x0061u;
+    wcscpy(rs_info.product, L"RSQ_20055 Alumix TKL");
+    int rs_var = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &rs_info)) { rs_var = (int)g_protocols[i].variant; break; }
+    }
+    ASSERT_EQ_INT((int)VAR_KB_REDSQUARE, rs_var);
+    const uint8_t rs_rep[12] = {0x07, 0x05, 0xA1, 0x01, 0x0A, 0x07, 0x8B, 0x03, 0x05, 73};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_redsquare(rs_rep, sizeof(rs_rep), &r));
+    ASSERT_EQ_INT(73, r.battery_percent);
+
+    /* 9. ELECOM (056E:00E5), Zebronics (3554:FC0A before Compx), Amazon Luna (0171:0419), SInput (2E8A:10C6) */
+    ASSERT_EQ_INT((int)VAR_INDEP_ELECOM_R3, first_matching_variant(0x056Eu, 0x00E5u, 0x000Cu, 0x0001u, 0));
+    ASSERT_EQ_INT((int)VAR_INDEP_ZEBRONICS_F6, first_matching_variant(0x3554u, 0xFC0Au, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_LUNA, first_matching_variant(0x0171u, 0x0419u, 0x0001u, 0x0005u, 0));
+    ASSERT_EQ_INT((int)VAR_INDEP_SINPUT, first_matching_variant(0x2E8Au, 0x10C6u, 0x0001u, 0x0005u, 0));
+    const uint8_t luna_rep[4] = {0x04, 128, 0, 0}; /* 50% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(luna_rep, sizeof(luna_rep), VAR_INDEP_LUNA, &r));
+    ASSERT_EQ_INT(50, r.battery_percent);
+    const uint8_t sinput_rep[4] = {0x01, 2, 42, 0}; /* 42% charging */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(sinput_rep, sizeof(sinput_rep), VAR_INDEP_SINPUT, &r));
+    ASSERT_EQ_INT(42, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    const uint8_t sinput_full[4] = {0x01, 3, 98, 0}; /* charged = 100% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(sinput_full, sizeof(sinput_full), VAR_INDEP_SINPUT, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    /* 10. CROCIRIS X7 (36F9:AA20) & DARKRIM SHADOW (3654:6901 before Jieli) */
+    ASSERT_EQ_INT((int)VAR_INDEP_CROCIRIS_X7, first_matching_variant(0x36F9u, 0xAA20u, 0xFF0Au, 0x0001u, 2));
+    ASSERT_EQ_INT((int)VAR_INDEP_DARKRIM_SHADOW, first_matching_variant(0x3654u, 0x6901u, 0xFF02u, 0x0002u, 3));
+    const uint8_t cro_ok[8] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_ok, sizeof(cro_ok), &r));
+    ASSERT_EQ_INT(97, r.battery_percent);
+    const uint8_t cro_off[8] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_off, sizeof(cro_off), &r));
+    ASSERT_EQ_INT(1, r.offline);
+    uint8_t dr_ok[16] = {0xFE, 0x03, 0x10, 0x00, 0x02}; dr_ok[11] = (uint8_t)(0x80u | 58u);
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_darkrim_shadow(dr_ok, sizeof(dr_ok), &r));
+    ASSERT_EQ_INT(58, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 11. Major upgrades: ASUS ROG Strix Go / TUF H3, SteelSeries Apex Pro, Ninjutso V3, Redragon M690, JBL Feature */
+    ASSERT_EQ_INT((int)VAR_ROG_AVNERA_HS, first_matching_variant(0x0B05u, 0x18D6u, 0xFF00u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_ROG_AVNERA_HS, first_matching_variant(0x0B05u, 0x1963u, 0xFF00u, 0x0001u, 3));
+    uint8_t tuf_h3[16] = {0xFF, 0x12, 0x05, 0xFE, 0, 0, 0, 0, 0, 0x03, 0, 0x40, 0x0F}; /* 3904 mV -> 75% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rog_avnera(tuf_h3, sizeof(tuf_h3), 0x1963u, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    uint8_t strix_go[16] = {0xFF, 0x1B, 0, 0, 0, 0, 0, 0, 0, 0x0A, 0, 0x90, 0x10}; /* 4240-160=4080 mV -> 75% chg */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rog_avnera(strix_go, sizeof(strix_go), 0x18D6u, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    ASSERT_EQ_INT((int)VAR_SS_APEX_PRO, first_matching_variant(0x1038u, 0x1644u, 0xFFC0u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_INDEP_NINJUTSO_V3, first_matching_variant(0x093Au, 0xEB02u, 0xFF01u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_REDRAGON_M690, first_matching_variant(0x258Au, 0x002Fu, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_JBL_FEATURE, first_matching_variant(0x0ECBu, 0x2069u, 0xFF13u, 0x0001u, 3));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2384,6 +2737,8 @@ int main(void) {
     test_v123_mchose_qhw_glw_and_flydigi();
     test_v124_rog_kb_and_kind_infer();
     test_v128_legion_m6x_and_vxe75v2();
+    test_tier1_verified_brands();
+    test_tier2_70plus_brands();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

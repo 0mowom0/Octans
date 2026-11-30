@@ -1,9 +1,9 @@
 {
-  "version": "1.2.8",
-  "notes": "v1.2.8：新增联想拯救者 Legion M6X 系列（M6X S / SE / L，2.4G 与有线）鼠标全系电量适配；修复 VGN VXE75 V2 与 EVision FF1C:0092 无线键盘协议偏移及 Interrupt OUT 通道，并支持会话握手回退。",
-  "sha256": "A482B3E71DA2735B4A0CD7B16D61F953D6BE5001EB15CDF29E70CFE9BACB538E",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.8/Octans-Setup-v1.2.8.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.8/Octans-Setup-v1.2.8.exe",
+  "version": "1.2.9",
+  "notes": "v1.2.9：支持品牌总数突破 75 家（覆盖 70+ 主流外设品牌）：新增水月雨 MOONDROP、盖世小鸡 GameSir（Cyclone 2 / Nova 2 Lite 2.4G 精确电量）、北通 KP40D 2.4G、微星 MSI、酷冷至尊 Cooler Master、樱桃 Cherry、Finalmouse ULX、Jabra、Poly BT600、Turtle Beach、Skullcandy、多彩 Delux、英菲克 Inphic、唯硕 Waizowl、高斯 GANSS、宜丽客 ELECOM、NVIDIA SHIELD、Amazon Luna、SInput 等 23 家实证品牌协议；同步补全华硕 ROG/TUF 无线耳机、海盗船 K65 PLUS/Void v2/Virtuoso/HS80、赛睿 Apex Pro 键盘/Nova 5/Arctis 7/9/GameBuds X、HyperX Cloud II Kingston 版与攻击鲨 R1/X3 Max 协议修复。",
+  "sha256": "DC1B2D10364745B60451BFE619CB0D637DB6DBFDDEA08E89730774222847BAF1",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

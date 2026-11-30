@@ -145,6 +145,38 @@ int octans_proto_parse_edifier_ec(const uint8_t *buf, size_t len, uint8_t enc_mo
 void octans_proto_build_edifier_kbm(uint8_t out64[64]);
 int octans_proto_parse_edifier_kbm(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 
+int octans_proto_parse_beitong_kp40(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_finalmouse(uint8_t cmd, uint8_t *out_buf, size_t len);
+int octans_proto_parse_finalmouse(const uint8_t *buf, size_t len, uint8_t expected_cmd, octans_proto_reading_t *out);
+void octans_proto_build_jabra(uint8_t seq, uint8_t cls, uint8_t op, uint8_t out64[64]);
+int octans_proto_parse_jabra(const uint8_t *buf,
+                             size_t len,
+                             uint8_t seq,
+                             uint8_t cls,
+                             uint8_t op,
+                             octans_proto_reading_t *out,
+                             int *out_nak);
+int octans_proto_parse_skullcandy(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_turtlebeach_stream(const uint8_t *blob,
+                                          size_t len,
+                                          int allow_charging,
+                                          octans_proto_reading_t *out);
+void octans_proto_build_poly_bt600(uint8_t op, uint8_t grp, uint8_t item, uint8_t addr, uint8_t out64[64]);
+int octans_proto_parse_poly_bt600(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_nvidia_shield(const uint8_t *buf, size_t len, uint8_t cmd, octans_proto_reading_t *out);
+
+int octans_proto_parse_rog_avnera(const uint8_t *buf, size_t len, uint16_t pid, octans_proto_reading_t *out);
+int octans_proto_parse_moondrop_gm01(const uint8_t *buf, size_t len, uint8_t cmd, octans_proto_reading_t *out);
+int octans_proto_parse_gamesir_c2(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_gamesir_n2l(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_msi_versa(const uint8_t *buf, size_t len, uint16_t pid, octans_proto_reading_t *out);
+int octans_proto_parse_cm_mm712(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_delux_m800(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_ganss_gs3075t(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_redsquare(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_crociris_x7(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_darkrim_shadow(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
                              octans_proto_variant_t var,
