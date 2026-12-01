@@ -104,6 +104,8 @@ int octans_proto_parse_mchose_qhw(const uint8_t *buf,
 void octans_proto_build_mchose_glw(uint8_t cmd, uint16_t offset, uint8_t count, int with_rid0, uint8_t *out_buf, size_t len);
 int octans_proto_parse_mchose_glw_slot(const uint8_t *buf, size_t len, uint8_t *out_slot);
 int octans_proto_parse_mchose_glw(const uint8_t *buf, size_t len, uint16_t expected_offset, octans_proto_reading_t *out);
+void octans_proto_build_flydigi_v1(uint8_t *out_buf, size_t len);
+int octans_proto_parse_flydigi_v1(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_flydigi_v2(uint8_t report_id, uint8_t cmd, uint8_t arg, uint8_t *out_buf, size_t len);
 int octans_proto_parse_flydigi_v2(const uint8_t *buf,
                                   size_t len,
@@ -120,6 +122,22 @@ void octans_proto_build_leobog_20b(uint8_t out20[20]);
 int octans_proto_parse_leobog_20b(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_leobog_bytech(uint8_t report_id, uint8_t out64[64]);
 int octans_proto_parse_leobog_bytech(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_bytech_w8k_frame(uint8_t report_id,
+                                         uint8_t total,
+                                         uint8_t current,
+                                         uint8_t sync_flag,
+                                         const uint8_t *chunk,
+                                         size_t chunk_len,
+                                         uint8_t out20[20]);
+void octans_proto_build_bytech_w8k_ack(uint8_t report_id, const uint8_t hdr4[4], uint8_t out20[20]);
+int octans_proto_parse_bytech_w8k_frame(const uint8_t *buf,
+                                        size_t len,
+                                        uint8_t *out_total,
+                                        uint8_t *out_current,
+                                        uint8_t *out_sync,
+                                        const uint8_t **out_hdr4,
+                                        const uint8_t **out_data,
+                                        size_t *out_dlen);
 void octans_proto_build_darmoshark_nordic(int wireless, uint8_t out64[64]);
 int octans_proto_parse_darmoshark_nordic(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_darmoshark_telink(uint8_t opcode, uint8_t out21[21]);

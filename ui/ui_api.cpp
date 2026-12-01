@@ -20,6 +20,7 @@ static constexpr UINT_PTR TIMER_SCAN_DONE_FADE   = 3;
 static constexpr UINT_PTR TIMER_STARTUP_TRIM     = 4;
 static constexpr UINT_PTR TIMER_AUTO_UPDATE_BOOT = 5;
 static constexpr UINT_PTR TIMER_AUTO_UPDATE_POLL = 6;
+static constexpr UINT_PTR TIMER_SCAN_WATCHDOG    = 7;
 static constexpr uint64_t kAutoUpdateIntervalSec = 86400ULL;
 static octans_device_view_t g_deferred_devices[MAX_DEVICES] = {};
 static size_t g_deferred_count = 0;
@@ -309,6 +310,7 @@ static void FilterAndStoreDevices(const octans_device_view_t *devices, size_t co
 static void CompleteScanTransition() {
     if (g_state.host_hwnd) {
         KillTimer(g_state.host_hwnd, TIMER_SCAN_SETTLE);
+        KillTimer(g_state.host_hwnd, TIMER_SCAN_WATCHDOG);
     }
     g_state.is_scanning = false;
     g_state.initial_scan_done = true;
@@ -395,6 +397,7 @@ void ActionTriggerFullScan() {
     if (g_state.host_hwnd) {
         KillTimer(g_state.host_hwnd, TIMER_SCAN_SETTLE);
         KillTimer(g_state.host_hwnd, TIMER_SCAN_DONE_FADE);
+        SetTimer(g_state.host_hwnd, TIMER_SCAN_WATCHDOG, 15000u, nullptr);
     }
     g_has_deferred = false;
     g_state.is_scanning = true;
@@ -790,6 +793,13 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
+            if (wp == TIMER_SCAN_WATCHDOG) {
+                KillTimer(hwnd, TIMER_SCAN_WATCHDOG);
+                if (g_state.scan_phase == SCAN_ACTIVE || g_state.is_scanning) {
+                    CompleteScanTransition();
+                }
+                return 0;
+            }
             if (wp == TIMER_STARTUP_TRIM) {
                 KillTimer(hwnd, TIMER_STARTUP_TRIM);
                 if (!PanelIsVisible() && !g_state.modal_open) {
@@ -1032,6 +1042,7 @@ extern "C" int octans_ui_init(const octans_backend_ops_t *ops, void *backend_ctx
 
     TrayInit(st.host_hwnd);
     if (st.demo_hooks.on_action == nullptr) {
+        SetTimer(st.host_hwnd, TIMER_SCAN_WATCHDOG, 15000u, nullptr);
         SetTimer(st.host_hwnd, TIMER_AUTO_UPDATE_BOOT, 30000u, nullptr);
         SetTimer(st.host_hwnd, TIMER_AUTO_UPDATE_POLL, 21600000u, nullptr);
     }

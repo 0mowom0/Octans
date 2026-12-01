@@ -451,7 +451,7 @@ int WINAPI wWinMain(HINSTANCE hinst, HINSTANCE prev, PWSTR cmdline, int show) {
     g_app.wake_event = CreateEventW(NULL, FALSE, FALSE, NULL);
     if (g_app.wake_event) {
         g_app.worker_thread = CreateThread(
-            NULL, 65536u, backend_worker_proc, &g_app, 0, NULL);
+            NULL, 0, backend_worker_proc, &g_app, 0, NULL);
     }
 
     /* Manual launch opens the flyout panel (triggers Wordmark entrance animation);
