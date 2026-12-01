@@ -13,6 +13,7 @@ int octans_hid_open(const wchar_t *path, int want_write, int want_read, octans_h
     if (!path || !out) return -1;
     memset(out, 0, sizeof(*out));
     out->h_write = INVALID_HANDLE_VALUE;
+    out->h_out = INVALID_HANDLE_VALUE;
     out->h_read = INVALID_HANDLE_VALUE;
 
     DWORD access = want_write ? (GENERIC_READ | GENERIC_WRITE) : 0;
@@ -55,6 +56,25 @@ int octans_hid_open(const wchar_t *path, int want_write, int want_read, octans_h
         out->preparsed = preparsed;
     }
 
+    if (out->can_write && out->output_len > 0) {
+        HANDLE ho = CreateFileW(path,
+                                GENERIC_WRITE,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                NULL,
+                                OPEN_EXISTING,
+                                FILE_FLAG_OVERLAPPED,
+                                NULL);
+        if (ho != INVALID_HANDLE_VALUE) {
+            HANDLE oev = CreateEventW(NULL, TRUE, FALSE, NULL);
+            if (oev != NULL) {
+                out->h_out = ho;
+                out->h_out_event = oev;
+            } else {
+                CloseHandle(ho);
+            }
+        }
+    }
+
     if (want_read && out->input_len > 0) {
         HANDLE hr = CreateFileW(path,
                                 GENERIC_READ,
@@ -89,6 +109,15 @@ void octans_hid_close(octans_hid_dev_t *dev) {
     if (dev->h_event != NULL) {
         CloseHandle(dev->h_event);
         dev->h_event = NULL;
+    }
+    if (dev->h_out != NULL && dev->h_out != INVALID_HANDLE_VALUE) {
+        CancelIoEx(dev->h_out, NULL);
+        CloseHandle(dev->h_out);
+        dev->h_out = INVALID_HANDLE_VALUE;
+    }
+    if (dev->h_out_event != NULL) {
+        CloseHandle(dev->h_out_event);
+        dev->h_out_event = NULL;
     }
     if (dev->preparsed != NULL) {
         HidD_FreePreparsedData((PHIDP_PREPARSED_DATA)dev->preparsed);
@@ -139,7 +168,42 @@ int octans_hid_set_feature(octans_hid_dev_t *dev, const uint8_t *buf, size_t len
     return 0;
 }
 
-int octans_hid_write_output(octans_hid_dev_t *dev, const uint8_t *buf, size_t len) {
+static int hid_write_overlapped(octans_hid_dev_t *dev, const uint8_t *buf, size_t len, uint32_t timeout_ms) {
+    if (!dev || dev->h_out == INVALID_HANDLE_VALUE || !dev->h_out_event || !buf || len == 0) {
+        return -1;
+    }
+    ResetEvent(dev->h_out_event);
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof(ov));
+    ov.hEvent = dev->h_out_event;
+
+    DWORD written = 0;
+    if (WriteFile(dev->h_out, buf, (DWORD)len, &written, &ov)) {
+        return 0;
+    }
+    DWORD err = GetLastError();
+    if (err != ERROR_IO_PENDING) {
+        dev->last_error = (int)err;
+        return -1;
+    }
+    DWORD rc = WaitForSingleObject(dev->h_out_event, timeout_ms > 0 ? timeout_ms : 250u);
+    if (rc == WAIT_OBJECT_0) {
+        if (GetOverlappedResult(dev->h_out, &ov, &written, FALSE)) {
+            return 0;
+        }
+        dev->last_error = (int)GetLastError();
+        return -1;
+    }
+    CancelIoEx(dev->h_out, &ov);
+    if (WaitForSingleObject(dev->h_out_event, 200u) == WAIT_OBJECT_0 &&
+        GetOverlappedResult(dev->h_out, &ov, &written, FALSE) && written > 0) {
+        return 0;
+    }
+    dev->last_error = ERROR_TIMEOUT;
+    return -1;
+}
+
+static int hid_write_output_impl(octans_hid_dev_t *dev, const uint8_t *buf, size_t len, int intr_first) {
     if (!dev || !dev->can_write || dev->h_write == INVALID_HANDLE_VALUE || !buf || len == 0) {
         return -1;
     }
@@ -147,35 +211,23 @@ int octans_hid_write_output(octans_hid_dev_t *dev, const uint8_t *buf, size_t le
     if (len > sizeof(tmp)) return -1;
     memcpy(tmp, buf, len);
 
-    if (HidD_SetOutputReport(dev->h_write, tmp, (ULONG)len)) {
-        return 0;
-    }
-
-    DWORD written = 0;
-    if (WriteFile(dev->h_write, tmp, (DWORD)len, &written, NULL)) {
-        return 0;
+    if (intr_first) {
+        if (hid_write_overlapped(dev, tmp, len, 250u) == 0) return 0;
+        if (HidD_SetOutputReport(dev->h_write, tmp, (ULONG)len)) return 0;
+    } else {
+        if (HidD_SetOutputReport(dev->h_write, tmp, (ULONG)len)) return 0;
+        if (hid_write_overlapped(dev, tmp, len, 250u) == 0) return 0;
     }
     dev->last_error = (int)GetLastError();
     return -1;
 }
 
-int octans_hid_write_output_intr(octans_hid_dev_t *dev, const uint8_t *buf, size_t len) {
-    if (!dev || !dev->can_write || dev->h_write == INVALID_HANDLE_VALUE || !buf || len == 0) {
-        return -1;
-    }
-    uint8_t tmp[1024];
-    if (len > sizeof(tmp)) return -1;
-    memcpy(tmp, buf, len);
+int octans_hid_write_output(octans_hid_dev_t *dev, const uint8_t *buf, size_t len) {
+    return hid_write_output_impl(dev, buf, len, 0);
+}
 
-    DWORD written = 0;
-    if (WriteFile(dev->h_write, tmp, (DWORD)len, &written, NULL)) {
-        return 0;
-    }
-    if (HidD_SetOutputReport(dev->h_write, tmp, (ULONG)len)) {
-        return 0;
-    }
-    dev->last_error = (int)GetLastError();
-    return -1;
+int octans_hid_write_output_intr(octans_hid_dev_t *dev, const uint8_t *buf, size_t len) {
+    return hid_write_output_impl(dev, buf, len, 1);
 }
 
 int octans_hid_read_input(octans_hid_dev_t *dev, uint8_t *buf, size_t cap, uint32_t timeout_ms) {
@@ -211,10 +263,10 @@ int octans_hid_read_input(octans_hid_dev_t *dev, uint8_t *buf, size_t cap, uint3
         return -1;
     }
 
-    /* Cancel pending I/O and wait until kernel drops references to stack OVERLAPPED/buf. */
+    /* Cancel pending I/O and wait boundedly for kernel IRP completion. */
     CancelIoEx(dev->h_read, &ov);
-    WaitForSingleObject(dev->h_event, 200);
-    if (GetOverlappedResult(dev->h_read, &ov, &bytes_read, TRUE) && bytes_read > 0) {
+    if (WaitForSingleObject(dev->h_event, 200u) == WAIT_OBJECT_0 &&
+        GetOverlappedResult(dev->h_read, &ov, &bytes_read, FALSE) && bytes_read > 0) {
         return (int)bytes_read;
     }
     return 0;

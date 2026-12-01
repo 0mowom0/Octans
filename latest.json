@@ -1,9 +1,9 @@
 {
-  "version": "1.2.14",
-  "notes": "v1.2.14：基于雷柏官方 RapooGameDev 驱动逆向新增雷柏一代无线游戏鼠标 0xBA 协议（完整覆盖 VT9 Air 2.4G/有线 24AE:1200/4400 及 VT9 Pro / VT1 Pro / VT3 Pro / VT2 Pro / VT0 Pro / V200/V300 Pro 一代全系，同时保留二代 VT 零写入直读优先）；基于 VGN Hub 源码修复 VGN N75 Pro 等 EVision/weisheng 键盘 2.4G（320F:5088）缺少长度字节 0x06 导致读不到电量的问题，并补齐 VGN N75 V2 / V108 2.4G（391D:2A01/2A02）支持；扩容蓝牙 PnP 实例 ID 缓冲区至 256 字符以防长 HFP 服务节点被截断。",
-  "sha256": "BBEB8054BC965421F4B081B82E97AF66D8E0F544A5C4EA4BB6498911AF8B247F",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe",
+  "version": "1.2.15",
+  "notes": "v1.2.15：彻底修复部分设备同步 HID WriteFile 永久阻塞导致「一直显示扫描中」且所有鼠标不显示的问题（改为独立 OVERLAPPED 异步写句柄 + 250ms 超时与 CancelIoEx 清理 + 后台栈扩容 + UI 15s 看门狗）；经官方客户端/源码实证新增雷柏 MT760 NL 星闪版（及 MT760/Mini/MT560/MT550/MT750/VT7ULTRA NL）、狼蛛 HERO68 MINI Air / HERO 68 Air / HERO 75 Air 8K 接收器（Wireless8K 分帧 ACK + Bytech V3 0x87）、飞智黑武士 3/4 Pro & 八爪鱼 3/4 & 冰原狼 2（Space Station 3.0 DInput HID 05 EC）、赛洛斯 Scyrox 无线/有线鼠标适配。",
+  "sha256": "266D5980DBC60AD15AF5ACE17C5D8084271F5A09A0974E2665E3EB0EC6C4F57A",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

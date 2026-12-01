@@ -15,6 +15,8 @@ extern "C" {
  */
 typedef struct octans_hid_dev {
     void *h_write;
+    void *h_out;
+    void *h_out_event;
     void *h_read;
     void *h_event;
     void *preparsed;

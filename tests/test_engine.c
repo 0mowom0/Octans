@@ -3142,6 +3142,104 @@ static void test_v1214_rapoo_gen1_ba_and_vgn_n75(void) {
     ASSERT_EQ_INT(0, strcmp("407218cd9c16", mac));
 }
 
+static void test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k(void) {
+    octans_proto_reading_t r;
+
+    /* 1. Scyrox (3554:F5F4/F5F7/F517 wireless & F5F6/F515 wired before 3554:FFFF) */
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x3554u, 0xF5F4u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x3554u, 0xF5F7u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x3554u, 0xF517u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x3554u, 0xF5F6u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x3554u, 0xF515u, 0xFF02u, 0x0002u, 1));
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x3554u; info.pid = 0xF5F6u; info.usage_page = 0xFF02u; info.usage = 0x0002u; info.interface_num = 1;
+    int scyrox_wired_ok = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            scyrox_wired_ok = (strcmp(g_protocols[i].brand, "Scyrox") == 0 &&
+                               g_protocols[i].conn == OCTANS_CONN_WIRED);
+            break;
+        }
+    }
+    ASSERT_EQ_INT(1, scyrox_wired_ok);
+
+    /* 2. Rapoo MT760 NL (24AE:186A/4510), VT7ULTRA NL (186B/4517), MT760/MT560/MT750 */
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x186Au, 0xFF00u, 0x000Eu, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x4510u, 0xFF00u, 0x000Eu, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x186Bu, 0xFF00u, 0x000Eu, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x1870u, 0xFF00u, 0x000Eu, 2));
+    /* Passive 0xBB push from MouseForNearLink21E::RecvSlot (buf[5]=state, buf[6]=pct) */
+    uint8_t nl_push[16] = {0xBB, 0, 0, 0, 0, 1u, 83u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(nl_push, sizeof(nl_push), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(83, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    nl_push[5] = 2u; nl_push[6] = 67u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(nl_push, sizeof(nl_push), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(67, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    nl_push[5] = 0u; /* offline rejected */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_rapoo(nl_push, sizeof(nl_push), VAR_RAPOO_GEN1_BA, &r));
+
+    /* 3. AULA HERO68 MINI Air / HERO Air 8K Dongle (372E:106C -> VAR_KB_BYTECH_W8K, 103E -> wired) */
+    ASSERT_EQ_INT((int)VAR_KB_BYTECH_W8K, first_matching_variant(0x372Eu, 0x106Cu, 0xFF60u, 0x0061u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_LEOBOG_BYTECH, first_matching_variant(0x372Eu, 0x103Eu, 0xFF60u, 0x0061u, 1));
+    uint8_t inner[64], f20[20], ack20[20];
+    octans_proto_build_leobog_bytech(0x06u, inner);
+    octans_proto_build_bytech_w8k_frame(0x06u, 5u, 1u, 3u, inner, 14u, f20);
+    ASSERT_EQ_INT(0x06, f20[0]);
+    ASSERT_EQ_INT(0x66, f20[1]);
+    uint8_t pt = 0, pc = 0, ps = 0;
+    const uint8_t *hdr4 = NULL, *dp = NULL;
+    size_t dl = 0;
+    ASSERT_EQ_INT(1, octans_proto_parse_bytech_w8k_frame(f20, sizeof(f20), &pt, &pc, &ps, &hdr4, &dp, &dl));
+    ASSERT_EQ_INT(5, pt);
+    ASSERT_EQ_INT(1, pc);
+    ASSERT_EQ_INT(3, ps);
+    ASSERT_EQ_INT(14, (int)dl);
+    ASSERT_EQ_INT(0, memcmp(dp, inner, 14u));
+    /* Build & verify ACK frame (dlen == 0, same total/current/sync) */
+    octans_proto_build_bytech_w8k_ack(0x06u, hdr4, ack20);
+    ASSERT_EQ_INT(1, octans_proto_parse_bytech_w8k_frame(ack20, sizeof(ack20), &pt, &pc, &ps, NULL, NULL, &dl));
+    ASSERT_EQ_INT(0, (int)dl);
+    ASSERT_EQ_INT(5, pt);
+    ASSERT_EQ_INT(1, pc);
+    ASSERT_EQ_INT(3, ps);
+    /* Bad checksum rejected */
+    f20[19] ^= 0xFFu;
+    ASSERT_EQ_INT(0, octans_proto_parse_bytech_w8k_frame(f20, sizeof(f20), &pt, &pc, &ps, NULL, NULL, &dl));
+
+    /* 4. Flydigi V1 (Vader 3/4 Pro, Apex 3/4, Direwolf 2 — 04B4:2412 DInput HID) */
+    ASSERT_EQ_INT((int)VAR_INDEP_FLYDIGI_V1, first_matching_variant(0x04B4u, 0x2412u, 0xFFA0u, 0x0001u, 2));
+    ASSERT_EQ_INT((int)VAR_INDEP_FLYDIGI_V1, first_matching_variant(0x04B4u, 0x2410u, 0xFF00u, 0x0001u, 2));
+    ASSERT_EQ_INT((int)VAR_INDEP_FLYDIGI_V1, first_matching_variant(0x04B5u, 0x2413u, 0xFFA0u, 0x0001u, 2));
+    /* Standard gamepad collection (UP=0x0001) must NOT match VAR_INDEP_FLYDIGI_V1 */
+    ASSERT_EQ_INT(-1, first_matching_variant(0x04B4u, 0x2412u, 0x0001u, 0x0005u, 0));
+    uint8_t fd1_req[12];
+    octans_proto_build_flydigi_v1(fd1_req, sizeof(fd1_req));
+    ASSERT_EQ_INT(0x05, fd1_req[0]);
+    ASSERT_EQ_INT(0xEC, fd1_req[1]);
+    /* Parse Vader 3 Pro DInput reply: buf[3]=dev_id(0x16), buf[11]=106 (50%), buf[12]=0(wch), buf[13]=0(dongle), buf[15]=0xEC */
+    uint8_t fd1_rep[32] = {0x04, 0, 0, 0x16, 0, 1, 2, 3, 4, 0x12, 0x34, 106u, 0u, 0u, 1u, 0xECu};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v1(fd1_rep, sizeof(fd1_rep), &r));
+    ASSERT_EQ_INT(50, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_CONN_DONGLE_24G, r.conn);
+    /* Wired (buf[13]=1) + full (buf[11]=114 -> 100%) */
+    fd1_rep[11] = 114u; fd1_rep[13] = 1u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v1(fd1_rep, sizeof(fd1_rep), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, r.conn);
+    /* Offline (dev_id == 0) rejected */
+    fd1_rep[3] = 0u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_flydigi_v1(fd1_rep, sizeof(fd1_rep), &r));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3169,6 +3267,7 @@ int main(void) {
     test_v1212_bt_hfp_ikf_kzzi_jd();
     test_v1213_valkyrie_eweadn_rapoo();
     test_v1214_rapoo_gen1_ba_and_vgn_n75();
+    test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

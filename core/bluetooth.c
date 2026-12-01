@@ -9,6 +9,7 @@
 
 #include "bluetooth.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <wctype.h>
@@ -626,7 +627,8 @@ static int find_out_dup(const octans_bt_battery_t *arr,
 size_t octans_bt_enumerate(octans_bt_battery_t *out, size_t max_count) {
     if (!out || max_count == 0) return 0;
 
-    bt_pnp_group_t groups[OCTANS_BT_MAX_GROUPS];
+    bt_pnp_group_t *groups = (bt_pnp_group_t *)calloc(OCTANS_BT_MAX_GROUPS, sizeof(*groups));
+    if (!groups) return 0;
     size_t gcount = 0;
 
     struct {
@@ -807,5 +809,6 @@ size_t octans_bt_enumerate(octans_bt_battery_t *out, size_t max_count) {
         out[count++] = item;
     }
 
+    free(groups);
     return count;
 }

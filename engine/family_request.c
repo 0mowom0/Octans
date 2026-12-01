@@ -933,6 +933,17 @@ int octans_proto_parse_rapoo(const uint8_t *buf,
     if (!buf || !out) return 0;
 
     if (var == VAR_RAPOO_GEN1_BA && len >= 3u) {
+        if (buf[0] == 0xBBu && len >= 7u) {
+            uint8_t st = buf[5];
+            uint8_t pct = buf[6];
+            if (st != 1u && st != 2u) return 0;
+            if (pct > 100u) pct = 100u;
+            if (pct == 0u && st == 1u) return 0;
+            out->battery_percent = (int8_t)pct;
+            out->power_state = (st == 2u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+            out->valid = 1;
+            return 1;
+        }
         const uint8_t *d = buf;
         size_t n = len;
         if (buf[0] == 0xBAu && len >= 4u) {
@@ -1634,6 +1645,29 @@ int octans_proto_parse_mchose_glw(const uint8_t *buf,
     return 1;
 }
 
+/* Flydigi V1 Controllers (Vader 3/4 Pro, Apex 3/4, Direwolf 2 — Space Station 3.0 DInput HID) */
+void octans_proto_build_flydigi_v1(uint8_t *out_buf, size_t len) {
+    if (!out_buf || len < 2u) return;
+    memset(out_buf, 0, len);
+    out_buf[0] = 0x05u; /* Report ID 5 */
+    out_buf[1] = 0xECu; /* getDeviceInfoInAndroid */
+}
+
+int octans_proto_parse_flydigi_v1(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 16u) return 0;
+    if (buf[15] != 0xECu || buf[3] == 0u) return 0;
+    uint8_t raw = buf[11];
+    if (raw < 98u) raw = 98u;
+    else if (raw > 114u) raw = 114u;
+    int pct = ((int)(raw - 98u) * 100) / 16;
+    out->battery_percent = (int8_t)octans_clamp_percent(pct);
+    out->is_estimated = 1;
+    out->power_state = OCTANS_PWR_DISCHARGING;
+    out->conn = (buf[12] == 0u && buf[13] == 1u) ? OCTANS_CONN_WIRED : OCTANS_CONN_DONGLE_24G;
+    out->valid = 1;
+    return 1;
+}
+
 /* Flydigi V2 Controllers (Apex 5 / Vader 5 Pro / Apex 6 on VID 0x37D7 UP=0xFFA0:0x0001) */
 void octans_proto_build_flydigi_v2(uint8_t report_id, uint8_t cmd, uint8_t arg, uint8_t *out_buf, size_t len) {
     if (!out_buf || len < 6u) return;
@@ -1866,6 +1900,72 @@ int octans_proto_parse_leobog_bytech(const uint8_t *buf, size_t len, octans_prot
     out->battery_percent = (int8_t)lvl;
     out->power_state = full ? OCTANS_PWR_FULL : (chg ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     out->valid = 1;
+    return 1;
+}
+
+void octans_proto_build_bytech_w8k_frame(uint8_t report_id,
+                                         uint8_t total,
+                                         uint8_t current,
+                                         uint8_t sync_flag,
+                                         const uint8_t *chunk,
+                                         size_t chunk_len,
+                                         uint8_t out20[20]) {
+    if (!out20) return;
+    if (chunk_len > 14u) chunk_len = 14u;
+    memset(out20, 0, 20u);
+    out20[0] = report_id;
+    out20[1] = 0x66u;
+    out20[2] = (uint8_t)((total & 0x7Fu) | ((sync_flag & 4u) << 5));
+    out20[3] = (uint8_t)((current & 0x7Fu) | ((sync_flag & 2u) << 6));
+    out20[4] = (uint8_t)(((uint8_t)chunk_len & 0x7Fu) | ((sync_flag & 1u) << 7));
+    if (chunk && chunk_len > 0u) memcpy(out20 + 5, chunk, chunk_len);
+    uint8_t sum = 0;
+    for (size_t i = 1u; i < 5u + chunk_len; ++i) sum = (uint8_t)(sum + out20[i]);
+    out20[5u + chunk_len] = sum;
+}
+
+void octans_proto_build_bytech_w8k_ack(uint8_t report_id, const uint8_t hdr4[4], uint8_t out20[20]) {
+    if (!out20 || !hdr4) return;
+    memset(out20, 0, 20u);
+    out20[0] = report_id;
+    out20[1] = hdr4[0];
+    out20[2] = hdr4[1];
+    out20[3] = hdr4[2];
+    out20[4] = (uint8_t)(hdr4[3] & 0x80u);
+    out20[5] = (uint8_t)(out20[1] + out20[2] + out20[3] + out20[4]);
+}
+
+int octans_proto_parse_bytech_w8k_frame(const uint8_t *buf,
+                                        size_t len,
+                                        uint8_t *out_total,
+                                        uint8_t *out_current,
+                                        uint8_t *out_sync,
+                                        const uint8_t **out_hdr4,
+                                        const uint8_t **out_data,
+                                        size_t *out_dlen) {
+    if (!buf || len < 5u) return 0;
+    const uint8_t *p = buf;
+    size_t n = len;
+    if (buf[0] != 0x66u && len >= 6u && buf[1] == 0x66u) {
+        p = buf + 1;
+        n = len - 1u;
+    }
+    if (n < 5u || p[0] != 0x66u) return 0;
+    size_t dlen = (size_t)(p[3] & 0x7Fu);
+    if (4u + dlen >= n) return 0;
+    uint8_t sum = 0;
+    for (size_t i = 0; i < 4u + dlen; ++i) sum = (uint8_t)(sum + p[i]);
+    if (sum != p[4u + dlen]) return 0;
+    if (out_total) *out_total = (uint8_t)(p[1] & 0x7Fu);
+    if (out_current) *out_current = (uint8_t)(p[2] & 0x7Fu);
+    if (out_sync) {
+        *out_sync = (uint8_t)(((p[1] & 0x80u) >> 5) |
+                              ((p[2] & 0x80u) >> 6) |
+                              ((p[3] & 0x80u) >> 7));
+    }
+    if (out_hdr4) *out_hdr4 = p;
+    if (out_data) *out_data = p + 4;
+    if (out_dlen) *out_dlen = dlen;
     return 1;
 }
 
@@ -3602,6 +3702,10 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
     /* EWEADN yuandaxin: the 0x04 push needs an Input report; the Feature-only trigger sibling is
      * located by the runner, and the system-exclusive mouse/keyboard collections are rejected there. */
     if (e->variant == VAR_INDEP_EWEADN_YDX && info->input_len < 6u) return 0;
+    if (e->variant == VAR_INDEP_FLYDIGI_V1 &&
+        (info->usage_page < 0xFF00u || info->pid < 0x2410u || info->pid > 0x2415u)) {
+        return 0;
+    }
     if (e->variant == VAR_KB_GANSS_GS3075T && !wstr_contains_nocase(info->product, L"GS3075T")) return 0;
     if (e->variant == VAR_KB_REDSQUARE && !wstr_contains_nocase(info->product, L"RSQ")) return 0;
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
@@ -4394,16 +4498,21 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t glen = (dev.input_len > 0u && dev.input_len + 1u <= sizeof(resp)) ? dev.input_len + 1u : 33u;
             memset(req, 0, olen);
             octans_proto_build_rapoo_gen1_ba(req);
-            if (octans_hid_write_output(&dev, req, olen) == 0 ||
-                octans_hid_write_output_intr(&dev, req, olen) == 0) {
-                Sleep(50);
-                for (int r = 0; r < 3 && !ok; ++r) {
+            if (info->pid == 0x186Au) {
+                req[1] = 0xF7u; /* MT760 NL wireless (RapooDevice.dll BaseProtocol::init) */
+            } else if ((info->pid & 0xFF00u) == 0x1800u) {
+                req[1] = 0xA5u; /* MT760/MT560/MT750/VT7ULTRA NL wireless */
+            }
+            if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                octans_hid_write_output(&dev, req, olen) == 0) {
+                Sleep(60);
+                for (int r = 0; r < 4 && !ok; ++r) {
                     int n = octans_hid_get_input_report(&dev, 0xBAu, resp, glen);
                     if (n >= 3 && octans_proto_parse_rapoo(resp, (size_t)n, var, out)) {
                         ok = 1;
                         break;
                     }
-                    if (n < 0) {
+                    if (n < 0 || r == 3) {
                         if (dev.can_read) {
                             int rn = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
                             if (rn >= 3 && octans_proto_parse_rapoo(resp, (size_t)rn, var, out)) {
@@ -4412,9 +4521,9 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                         }
                         break;
                     }
-                    if (r < 2) Sleep(50);
+                    Sleep(50);
                 }
-                if (ok && (info->pid & 0xFF00u) == 0x4400u) {
+                if (ok && ((info->pid & 0xFF00u) == 0x4400u || (info->pid & 0xFF00u) == 0x4500u)) {
                     out->conn = OCTANS_CONN_WIRED;
                 }
             }
@@ -4873,6 +4982,105 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                         int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
                         if (n >= 8 && octans_proto_parse_leobog_bytech(resp, (size_t)n, out)) { ok = 1; break; }
                     }
+                }
+            }
+        } else if (e->variant == VAR_KB_BYTECH_W8K && dev.output_len >= 19u && dev.output_len <= 64u && dev.can_read) {
+            uint8_t rids[8];
+            size_t rcnt = octans_hid_collect_output_rids(&dev, rids, 8u);
+            size_t olen = dev.output_len;
+            for (size_t ri = 0; ri < rcnt && !ok; ++ri) {
+                uint8_t rid = rids[ri];
+                uint8_t inner[64];
+                octans_proto_build_leobog_bytech(rid, inner);
+                int sent_all = 1;
+                uint8_t reasm[96];
+                size_t reasm_len = 0;
+                uint8_t expect_cur = 1u;
+                uint8_t resp_tot = 0u;
+                for (uint8_t fi = 0; fi < 5u && sent_all; ++fi) {
+                    size_t off = (size_t)fi * 14u;
+                    size_t clen = (64u - off > 14u) ? 14u : (64u - off);
+                    uint8_t cur = (uint8_t)(fi + 1u);
+                    uint8_t sync = (uint8_t)(cur & 7u);
+                    uint8_t fbuf[64];
+                    memset(fbuf, 0, sizeof(fbuf));
+                    octans_proto_build_bytech_w8k_frame(rid, 5u, cur, sync, inner + off, clen, fbuf);
+                    const uint8_t *sptr = (olen == 19u) ? (fbuf + 1) : fbuf;
+                    int acked = 0;
+                    for (int att = 0; att < 2 && !acked; ++att) {
+                        if (octans_hid_write_output_intr(&dev, sptr, olen) != 0 &&
+                            octans_hid_write_output(&dev, sptr, olen) != 0) {
+                            break;
+                        }
+                        for (int rd = 0; rd < 6; ++rd) {
+                            int n = octans_hid_read_input(&dev, resp, sizeof(resp), 100u);
+                            if (n <= 0) break;
+                            uint8_t rt, rc, rs;
+                            const uint8_t *hdr4 = NULL, *dp = NULL;
+                            size_t dl = 0;
+                            if (!octans_proto_parse_bytech_w8k_frame(resp, (size_t)n, &rt, &rc, &rs, &hdr4, &dp, &dl)) {
+                                continue;
+                            }
+                            if (dl == 0u && rt == 5u && rc == cur && rs == sync) {
+                                acked = 1;
+                                break;
+                            }
+                            if (fi == 4u && dl > 0u && rc == expect_cur && rt >= 1u && rt <= 8u) {
+                                acked = 1;
+                                uint8_t ack[64];
+                                memset(ack, 0, sizeof(ack));
+                                octans_proto_build_bytech_w8k_ack(rid, hdr4, ack);
+                                const uint8_t *aptr = (olen == 19u) ? (ack + 1) : ack;
+                                if (octans_hid_write_output_intr(&dev, aptr, olen) != 0) {
+                                    octans_hid_write_output(&dev, aptr, olen);
+                                }
+                                if (reasm_len + dl <= sizeof(reasm)) {
+                                    memcpy(reasm + reasm_len, dp, dl);
+                                    reasm_len += dl;
+                                }
+                                resp_tot = rt;
+                                expect_cur++;
+                                break;
+                            }
+                        }
+                    }
+                    if (!acked) sent_all = 0;
+                }
+                if (!sent_all) continue;
+                ULONGLONG t_end = GetTickCount64() + 700u;
+                for (int rd = 0; rd < 24 && GetTickCount64() < t_end; ++rd) {
+                    if (resp_tot > 0u && expect_cur > resp_tot) break;
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 120u);
+                    if (n <= 0) break;
+                    uint8_t rt, rc, rs;
+                    const uint8_t *hdr4 = NULL, *dp = NULL;
+                    size_t dl = 0;
+                    if (!octans_proto_parse_bytech_w8k_frame(resp, (size_t)n, &rt, &rc, &rs, &hdr4, &dp, &dl)) {
+                        continue;
+                    }
+                    if (dl == 0u || rt == 0u || rt > 8u) continue;
+                    uint8_t ack[64];
+                    memset(ack, 0, sizeof(ack));
+                    octans_proto_build_bytech_w8k_ack(rid, hdr4, ack);
+                    const uint8_t *aptr = (olen == 19u) ? (ack + 1) : ack;
+                    if (octans_hid_write_output_intr(&dev, aptr, olen) != 0) {
+                        octans_hid_write_output(&dev, aptr, olen);
+                    }
+                    if (rc == 1u && expect_cur > 1u) {
+                        reasm_len = 0;
+                        expect_cur = 1u;
+                    }
+                    if (rc != expect_cur) continue;
+                    if (reasm_len + dl <= sizeof(reasm)) {
+                        memcpy(reasm + reasm_len, dp, dl);
+                        reasm_len += dl;
+                    }
+                    resp_tot = rt;
+                    expect_cur++;
+                }
+                if (resp_tot > 0u && expect_cur > resp_tot &&
+                    octans_proto_parse_leobog_bytech(reasm, reasm_len, out)) {
+                    ok = 1;
                 }
             }
         }
@@ -5353,6 +5561,23 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 for (int a = 0; a < 4; ++a) {
                     int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
                     if (n >= 9 && octans_proto_parse_edifier_kbm(resp, (size_t)n, out)) {
+                        ok = 1;
+                        break;
+                    }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_FLYDIGI_V1 &&
+                   dev.output_len >= 12u && dev.output_len <= 64u &&
+                   dev.input_len >= 16u && dev.can_read) {
+            size_t olen = dev.output_len;
+            octans_proto_build_flydigi_v1(req, olen);
+            if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                octans_hid_write_output(&dev, req, olen) == 0) {
+                ULONGLONG t_end = GetTickCount64() + 350u;
+                for (int a = 0; a < 64 && GetTickCount64() < t_end; ++a) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 35u);
+                    if (n <= 0) break;
+                    if (octans_proto_parse_flydigi_v1(resp, (size_t)n, out)) {
                         ok = 1;
                         break;
                     }
