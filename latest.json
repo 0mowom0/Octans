@@ -1,9 +1,9 @@
 {
-  "version": "1.2.19",
-  "notes": "v1.2.19：修复两大社区高优 Bug——根治珂芝等 320F/258A 键盘开启软件后周期性闪灯重连断输入问题（移除 Evision 配置态 0x01/0x02 会话包、封堵 0xFF00 误发 0x0D 复位指令、升级双阶段精确 PID 优先探测）；修复狼蛛 F99 2.4G（3554:FA09）一直显示充电与电量误判问题（优先官方 13 4A 指令、严格按高/低半字节解码充/满电并启用 20B 校验和）。新增多款官方桌面/网页驱动逆向实证设备：VGN VHUB 4.0.11 全系（昼 ZHOU / Pro、海妖 Siren V2 无线耳机，蜻蜓王、Falcon 3 / F1 V2 Extreme、蜻蜓 3 SE、N87 等）、Keychron 渴创 M3 全系（1K/4K/8K）鼠标、狼蛛 SC580 鼠标、RK R65 / RK987 及 RK V4.6 全系 195 款 258A 键盘、ATK HOLTEK（0xFF10）与 EVISION Nearlink 星闪（0xFFB2）鼠标；单元测试增至 1404 项并 100% 通过。",
-  "sha256": "36C8DCF19B7B36F1A85F13BB8E65F9BEDE3D799A68B2E3829A1178A0576617FD",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.19/Octans-Setup-v1.2.19.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.19/Octans-Setup-v1.2.19.exe",
+  "version": "1.2.20",
+  "notes": "v1.2.20：新增盖世小鸡超新星（GameSir Super Nova / T4 Nova Pro）与魔蛛 Pro（Tarantula Pro / T3 Pro）2.4G 接收器及有线模式原生电量读取（3537:103E/100E/1050，32B Report 0x07 查询与 0x06 精准电量/充电态解析）；修复迈从 MCHOSE G9 Pro / V9 Pro（291D:385D / 41E4）无线耳机漏配 UsagePage 0xFF90 导致无法识别的问题；新增维咖 WEIKAV NUT75（0C45:FEF9）2.4G 候选适配；精简引擎重复 HID 读写循环并将单元测试增至 1430 项（100% 通过）。",
+  "sha256": "B1A2917198B076E81B5D2A469C319B8799D6D9A1F626917CF5949EFC49A56429",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.20/Octans-Setup-v1.2.20.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.20/Octans-Setup-v1.2.20.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

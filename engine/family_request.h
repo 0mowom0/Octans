@@ -197,6 +197,7 @@ int octans_proto_parse_rog_avnera(const uint8_t *buf, size_t len, uint16_t pid, 
 int octans_proto_parse_moondrop_gm01(const uint8_t *buf, size_t len, uint8_t cmd, octans_proto_reading_t *out);
 int octans_proto_parse_gamesir_c2(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_gamesir_n2l(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_gamesir_sn(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_msi_versa(const uint8_t *buf, size_t len, uint16_t pid, octans_proto_reading_t *out);
 int octans_proto_parse_cm_mm712(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_delux_m800(const uint8_t *buf, size_t len, octans_proto_reading_t *out);

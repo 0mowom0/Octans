@@ -3581,6 +3581,105 @@ static void test_v1219_bugs_keychron_sc580_rk_atk(void) {
     ASSERT_EQ_INT(0, fd_col02);
 }
 
+static void test_v1220_mchose_gamesir_weikav(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. MCHOSE 291D/41E4 Headset UP=0xFF90 (G9 Pro / V9 Pro receiver 291D:385D) */
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant(0x291Du, 0x385Du, 0xFF90u, 0x0001u, 3));
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant(0x41E4u, 0x385Du, 0xFF90u, 0x0001u, 3));
+    const uint8_t mc_dis[64] = {0x55, 0x65, 90, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(mc_dis, sizeof(mc_dis), VAR_INDEP_MCHOSE_V9, &r));
+    ASSERT_EQ_INT(90, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    const uint8_t mc_chg[64] = {0x55, 0x65, 50, 0x03};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(mc_chg, sizeof(mc_chg), VAR_INDEP_MCHOSE_V9, &r));
+    ASSERT_EQ_INT(50, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 2. GameSir Super Nova (T4 Nova Pro) & Tarantula Pro (T3 Pro): 3537:103E/100E/1050 */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x3537u; info.pid = 0x103Eu; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    info.output_len = 32u; info.input_len = 32u;
+    int gs_hit = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (g_protocols[i].variant == VAR_INDEP_GAMESIR_SN && octans_proto_matches_iface(&g_protocols[i], &info)) {
+            gs_hit = 1;
+        }
+    }
+    ASSERT_EQ_INT(1, gs_hit);
+    info.pid = 0x100Eu;
+    gs_hit = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (g_protocols[i].variant == VAR_INDEP_GAMESIR_SN && octans_proto_matches_iface(&g_protocols[i], &info)) {
+            gs_hit = 1;
+        }
+    }
+    ASSERT_EQ_INT(1, gs_hit);
+    info.pid = 0x1050u;
+    gs_hit = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (g_protocols[i].variant == VAR_INDEP_GAMESIR_SN && octans_proto_matches_iface(&g_protocols[i], &info)) {
+            gs_hit = 1;
+        }
+    }
+    ASSERT_EQ_INT(1, gs_hit);
+    /* Non-vendor gamepad collection (0x0001) or short len must NOT match */
+    info.pid = 0x103Eu; info.usage_page = 0x0001u;
+    gs_hit = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (g_protocols[i].variant == VAR_INDEP_GAMESIR_SN && octans_proto_matches_iface(&g_protocols[i], &info)) {
+            gs_hit = 1;
+        }
+    }
+    ASSERT_EQ_INT(0, gs_hit);
+    uint8_t sn_rep[32] = {0x06, 0x0B, 0x0A, 0x01, 0x03, 0x01, 0x06, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 78};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_gamesir_sn(sn_rep, sizeof(sn_rep), &r));
+    ASSERT_EQ_INT(78, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    sn_rep[13] = 0xFFu;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_gamesir_sn(sn_rep, sizeof(sn_rep), &r));
+    ASSERT_EQ_INT(-1, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    ASSERT_EQ_INT(1, r.valid);
+    uint8_t sn_unsol[32] = {0x06, 0x1A, 0x0A, 0x03, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 50};
+    ASSERT_EQ_INT(0, octans_proto_parse_gamesir_sn(sn_unsol, sizeof(sn_unsol), &r));
+    uint8_t sn_zero[32] = {0x06, 0x0B, 0x0A, 0x01, 0x00};
+    ASSERT_EQ_INT(0, octans_proto_parse_gamesir_sn(sn_zero, sizeof(sn_zero), &r));
+
+    /* 3. WEIKAV NUT75 (0C45:FEF9 UP=0xFF60:0x0061, guarded by NUT75 product name) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x0C45u; info.pid = 0xFEF9u; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    wcsncpy(info.product, L"NUT75 2.4G", 63);
+    int nut_hit = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            nut_hit = (int)g_protocols[i].variant;
+            break;
+        }
+    }
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, nut_hit);
+    wcsncpy(info.product, L"Other Keyboard", 63);
+    nut_hit = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            nut_hit = (int)g_protocols[i].variant;
+            break;
+        }
+    }
+    ASSERT_EQ_INT((int)VAR_KB_VIA_RAW, nut_hit);
+    uint8_t nut_rep[65] = {0};
+    nut_rep[0] = 0x00u; nut_rep[1] = 0x55u; nut_rep[2] = 0x10u; nut_rep[26] = 84u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(nut_rep, sizeof(nut_rep), VAR_INDEP_AULA_KBD_AA, &r));
+    ASSERT_EQ_INT(84, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3613,6 +3712,7 @@ int main(void) {
     test_v1218_rapoo_v2m_4k();
     test_v1219_vgn_vhub_suite();
     test_v1219_bugs_keychron_sc580_rk_atk();
+    test_v1220_mchose_gamesir_weikav();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
