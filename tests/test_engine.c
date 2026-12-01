@@ -2854,6 +2854,60 @@ static void test_v1211_rog_omni_and_harpe_ace_mini(void) {
     ASSERT_EQ_INT(2, octans_merge_export(&om, oviews, 4));
 }
 
+static void test_v1212_bt_hfp_ikf_kzzi_jd(void) {
+    /* 1. Classic BT HFP service node MAC extraction (&<MAC>_C00000000, skipping Base UUID 00805F9B34FB) */
+    char mac[16];
+    ASSERT_EQ_INT(1, octans_bt_extract_mac(
+        L"BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\8&1234567&0&407219CD9C16_C00000000", mac));
+    ASSERT_EQ_INT(0, strcmp(mac, "407219cd9c16"));
+    /* Node with only the BT Base UUID and no device MAC must NOT return 00805f9b34fb */
+    ASSERT_EQ_INT(0, octans_bt_extract_mac(
+        L"BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}\\7&1234", mac));
+
+    /* 2. iKF HUB LinkCodec 2.4G headset (0x38B1) */
+    ASSERT_EQ_INT((int)VAR_INDEP_IKF_LINKCODEC, first_matching_variant(0x38B1u, 0x3412u, 0xFF00u, 0x0001u, 3));
+    uint8_t ikf_req[64];
+    octans_proto_build_ikf_battery(ikf_req);
+    ASSERT_EQ_INT(0x02, ikf_req[0]);
+    ASSERT_EQ_INT(0x55, ikf_req[1]);
+    ASSERT_EQ_INT(0x80, ikf_req[2]);
+    ASSERT_EQ_INT(0x06, ikf_req[4]);
+    ASSERT_EQ_INT(0xFF, ikf_req[6]);
+    ASSERT_EQ_INT(0xFA, ikf_req[9]);
+    ASSERT_EQ_INT(0x0C, ikf_req[10]);
+    ASSERT_EQ_INT(0xAA, ikf_req[11]);
+
+    /* Over-ear headset reply (Report ID 0x03 + 0x55 + hdr + [FF, 00, 05, 0C, left=82, right=0, case=0, chg=1, AA]) */
+    uint8_t ikf_rep[64] = {0x03, 0x55, 0x80, 0x00, 0x09, 0x00, 0xFF, 0x00, 0x05, 0x0C, 82, 0, 0, 1, 0xAA};
+    octans_proto_reading_t r;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_ikf_linkcodec(ikf_rep, sizeof(ikf_rep), &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* Dual-earbuds reply (picks lower of left=90, right=75, discharging) */
+    uint8_t ikf_tws[64] = {0x03, 0x55, 0x80, 0x00, 0x09, 0x00, 0xFF, 0x01, 0x05, 0x0C, 90, 75, 100, 0, 0xAA};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_ikf_linkcodec(ikf_tws, sizeof(ikf_tws), &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* Offline 0/0 reply rejected */
+    ikf_tws[10] = 0; ikf_tws[11] = 0;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_ikf_linkcodec(ikf_tws, sizeof(ikf_tws), &r));
+
+    /* 3. KZZI (320F:22FB..22FE Evision + 3554:FA09 20B) & JamesDonkey (34B7 / 362D / 3434:D031) */
+    ASSERT_EQ_INT((int)VAR_KB_ATK_EVISION, first_matching_variant(0x320Fu, 0x22FDu, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_ATK_EVISION, first_matching_variant(0x320Fu, 0x22FEu, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_KEYCHRON, first_matching_variant(0x3434u, 0xD031u, 0xFF00u, 0x0001u, 4));
+    ASSERT_EQ_INT((int)VAR_KB_KEYCHRON, first_matching_variant(0x34B7u, 0x0001u, 0xFF00u, 0x0001u, 4));
+    ASSERT_EQ_INT((int)VAR_KB_KEYCHRON, first_matching_variant(0x362Du, 0x1509u, 0xFF00u, 0x0001u, 4));
+    ASSERT_EQ_INT(OCTANS_DEV_KEYBOARD, octans_bt_infer_kind(L"KZZI K75 V2", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_KEYBOARD, octans_bt_infer_kind(L"JamesDonkey RS2", 0u, 0, 0));
+    ASSERT_EQ_INT(OCTANS_DEV_HEADSET,  octans_bt_infer_kind(L"iKF-King Pro", 0u, 0, 0));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2878,6 +2932,7 @@ int main(void) {
     test_tier2_70plus_brands();
     test_v1210_bt_live_and_kind();
     test_v1211_rog_omni_and_harpe_ace_mini();
+    test_v1212_bt_hfp_ikf_kzzi_jd();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

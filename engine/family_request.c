@@ -3066,6 +3066,63 @@ int octans_proto_parse_darkrim_shadow(const uint8_t *buf, size_t len, octans_pro
     return 1;
 }
 
+void octans_proto_build_ikf_battery(uint8_t out64[64]) {
+    /* Official iKF HUB (hub.ikeepfun.com) LinkCodec v1.1.1:
+     * Report ID 0x02 + IKF_PROTOCOL_ID(0x55) + LAST_PACKET(0x80) + 0x00 + len(6 LE)
+     * + AppFrame[HEADER(0xFF), seq(0), len(2), get_battery(0xFA, 0x0C), FOOTER(0xAA)] */
+    static const uint8_t kReq[12] = {
+        0x02u, 0x55u, 0x80u, 0x00u, 0x06u, 0x00u,
+        0xFFu, 0x00u, 0x02u, 0xFAu, 0x0Cu, 0xAAu
+    };
+    memset(out64, 0, 64u);
+    memcpy(out64, kReq, sizeof(kReq));
+}
+
+int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 14u) return 0;
+    const uint8_t *r = buf;
+    size_t n = len;
+    /* Strip Windows Report ID (0x03 / 0x00) if prepended before 0x55 */
+    if (r[0] != 0x55u && n >= 15u && r[1] == 0x55u) {
+        r += 1;
+        n -= 1u;
+    }
+    if (n < 14u || r[0] != 0x55u) return 0;
+    size_t total = (size_t)r[3] | ((size_t)r[4] << 8);
+    if (total < 6u) return 0;
+    const uint8_t *p = r + 5;
+    size_t avail = n - 5u;
+    if (total < avail) avail = total;
+
+    /* ApplicationParser: scan 0xFF <seq> <alen> <cmdId> <payload...> 0xAA frames */
+    for (size_t s = 0; s + 5u <= avail; ) {
+        if (p[s] != 0xFFu) { ++s; continue; }
+        size_t alen = p[s + 2u];
+        size_t end = s + 3u + alen + 1u;
+        if (end > avail) break;
+        if (p[end - 1u] != 0xAAu) { ++s; continue; }
+        const uint8_t *cmd = p + s + 3u;
+        if (alen >= 4u && cmd[0] == 0x0Cu) { /* case 12: {left, right, case, charging} */
+            uint8_t left = cmd[1];
+            uint8_t right = cmd[2];
+            uint8_t chg = (alen >= 5u) ? cmd[4] : 0u;
+            int pct = -1;
+            int lok = (left >= 1u && left <= 100u);
+            int rok = (right >= 1u && right <= 100u);
+            if (lok && rok) pct = (left < right) ? (int)left : (int)right;
+            else if (lok) pct = (int)left;
+            else if (rok) pct = (int)right;
+            if (pct < 1) return 0;
+            out->battery_percent = (int8_t)pct;
+            out->power_state = (chg != 0u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+            out->valid = 1;
+            return 1;
+        }
+        s = end;
+    }
+    return 0;
+}
+
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
                              octans_proto_variant_t var,
@@ -5590,6 +5647,27 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     out->offline = 1;
                     out->power_state = OCTANS_PWR_OFFLINE;
                     ok = 1;
+                }
+            }
+        } else if (e->variant == VAR_INDEP_IKF_LINKCODEC && dev.can_read) {
+            uint8_t ikf_req[64];
+            octans_proto_build_ikf_battery(ikf_req);
+            size_t olen = (dev.output_len >= 12u && dev.output_len <= sizeof(ikf_req)) ? dev.output_len : 64u;
+            int sent = (octans_hid_write_output_intr(&dev, ikf_req, olen) == 0 ||
+                        octans_hid_write_output(&dev, ikf_req, olen) == 0);
+            if (!sent && dev.feature_len >= 12u) {
+                size_t flen = dev.feature_len <= sizeof(ikf_req) ? dev.feature_len : 64u;
+                ikf_req[0] = 0x03u; /* Feature Report ID fallback per iKF HIDWrapper */
+                sent = (octans_hid_set_feature(&dev, ikf_req, flen) == 0);
+            }
+            if (sent) {
+                for (int t = 0; t < 6; ++t) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
+                    if (n <= 0) break;
+                    if (octans_proto_parse_ikf_linkcodec(resp, (size_t)n, out)) {
+                        ok = 1;
+                        break;
+                    }
                 }
             }
         }

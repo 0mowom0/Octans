@@ -1,9 +1,9 @@
 {
-  "version": "1.2.11",
-  "notes": "v1.2.11：完整修复华硕 ROG OMNI 接收器（0B05:1ACE）及 ROG 龙鳞 Ace Mini（Harpe Ace Mini，OMNI 2.4G 与有线 0B05:1B63）电量读取：修正 OMNI 鼠标/键盘 HID Usage 匹配错误并切换为 Interrupt OUT 优先写入，新增 OMNI 配对表（01 A0）真实型号解析与同接收器鼠键并存显示，同时覆盖龙鳞 Ace Aim Lab / Extreme、月刃 2 Ace / Origin、战刃 3 Aimpoint 等全系 OMNI 外设。",
-  "sha256": "14B1FB2706FE38BAE30AFAA35F854E761AC1464C41DE36FF01A9698FC8C38E00",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.11/Octans-Setup-v1.2.11.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.11/Octans-Setup-v1.2.11.exe",
+  "version": "1.2.12",
+  "notes": "v1.2.12：修复经典蓝牙耳机 HFP 服务节点（&<MAC>_C00000000，如 OPPO Enco X3 等）因 MAC 未提取导致在线耳机被误过滤的问题；新增 iKF 自研 2.4G 耳机全系（0x38B1 LinkCodec 协议：V11 Pro / V11 Pro+ / King G / A30 幻影 / 影刺 Pro 等）、珂芝 KZZI（320F EVision / 3554:FA09 / 372E Bytech）与贱驴 JamesDonkey（34B7 / 362D / 3434:D031 Launcher 无线系列）支持。",
+  "sha256": "242ABCE10DAD24E0045C9966083E83253EFF1870391569147C7782B2CB217DC9",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.12/Octans-Setup-v1.2.12.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.12/Octans-Setup-v1.2.12.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

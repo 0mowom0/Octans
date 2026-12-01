@@ -409,18 +409,29 @@ int octans_bt_extract_mac(const wchar_t *inst_id, char out_mac[16]) {
     /* 1. Direct DEV_<12hex> pattern (BTHLE\DEV_A1B2C3D4E5F6\... or BTHENUM\DEV_...) */
     for (const wchar_t *p = inst_id; *p; ++p) {
         if (_wcsnicmp(p, L"DEV_", 4) == 0 && copy_hex12(p + 4, out_mac)) {
-            return 1;
+            if (strcmp(out_mac, "00805f9b34fb") != 0) return 1;
+            out_mac[0] = '\0';
         }
     }
 
-    /* 2. Trailing _<12hex> token before '\' or end (BTHLEDEVICE\{...}_VID&02046D_PID&B034_REV&0012_A1B2C3D4E5F6\...) */
+    /* 2. Any delimiter-bounded 12-hex token preceded by '_' or '&' and followed by
+     *    '_', '&', '\', or NUL — covers BOTH BTHLEDEVICE\..._<MAC>\... AND classic BT
+     *    HFP service nodes like BTHENUM\{0000111E-...}\7&...&<MAC>_C00000000.
+     *    Rejects Bluetooth SIG Base UUID suffix 00805f9b34fb (and '-' never matches). */
+    char best[16];
+    best[0] = '\0';
     for (const wchar_t *p = inst_id; *p; ++p) {
-        if (*p == L'_' && copy_hex12(p + 1, out_mac)) {
+        if ((*p == L'_' || *p == L'&') && copy_hex12(p + 1, out_mac)) {
             wchar_t after = p[13];
-            if (after == L'\0' || after == L'\\' || after == L'&' || after == L'_') {
-                return 1;
+            if ((after == L'\0' || after == L'\\' || after == L'&' || after == L'_') &&
+                strcmp(out_mac, "00805f9b34fb") != 0) {
+                memcpy(best, out_mac, 13);
             }
         }
+    }
+    if (best[0]) {
+        memcpy(out_mac, best, 13);
+        return 1;
     }
 
     out_mac[0] = '\0';
@@ -458,14 +469,13 @@ int octans_bt_is_live_connected(int winrt_conn,
 }
 
 static int name_is_earbuds(const wchar_t *name) {
-    return contains_nocase(name, L"airpods") ||
-           contains_nocase(name, L"earbud") ||
-           contains_nocase(name, L"buds") ||
-           contains_nocase(name, L"tws") ||
-           contains_nocase(name, L"freebuds") ||
-           contains_nocase(name, L"enco") ||
-           contains_nocase(name, L"wf-1000") ||
-           contains_nocase(name, L"pods");
+    static const wchar_t *const kBuds[] = {
+        L"airpods", L"earbud", L"buds", L"tws", L"freebuds", L"enco", L"wf-1000", L"pods"
+    };
+    for (size_t i = 0; i < sizeof(kBuds) / sizeof(kBuds[0]); ++i) {
+        if (contains_nocase(name, kBuds[i])) return 1;
+    }
+    return 0;
 }
 
 octans_device_kind_t octans_bt_infer_kind(const wchar_t *name,
@@ -491,78 +501,43 @@ octans_device_kind_t octans_bt_infer_kind(const wchar_t *name,
         }
     }
 
-    /* 2. Device name heuristics (covers BLE devices like Xbox Wireless Controller) */
+    /* 2. Device name heuristics (table-driven for compact code size) */
     if (name && name[0]) {
         if (name_is_earbuds(name)) return OCTANS_DEV_EARBUDS;
-
-        if (contains_nocase(name, L"xbox") ||
-            contains_nocase(name, L"controller") ||
-            contains_nocase(name, L"gamepad") ||
-            contains_nocase(name, L"dualsense") ||
-            contains_nocase(name, L"dualshock") ||
-            contains_nocase(name, L"joy-con") ||
-            contains_nocase(name, L"joycon") ||
-            contains_nocase(name, L"joystick") ||
-            contains_nocase(name, L"8bitdo") ||
-            contains_nocase(name, L"gamesir") ||
-            contains_nocase(name, L"flydigi") ||
-            contains_nocase(name, L"beitong") ||
-            contains_nocase(name, L"手柄")) {
-            return OCTANS_DEV_GAMEPAD;
-        }
-
-        if (contains_nocase(name, L"mouse") ||
-            contains_nocase(name, L"mice") ||
-            contains_nocase(name, L"mx master") ||
-            contains_nocase(name, L"mx anywhere") ||
-            contains_nocase(name, L"mx vertical") ||
-            contains_nocase(name, L"deathadder") ||
-            contains_nocase(name, L"viper") ||
-            contains_nocase(name, L"basilisk") ||
-            contains_nocase(name, L"orochi") ||
-            contains_nocase(name, L"superlight") ||
-            contains_nocase(name, L"鼠标")) {
-            return OCTANS_DEV_MOUSE;
-        }
-
-        if (contains_nocase(name, L"keyboard") ||
-            contains_nocase(name, L"keychron") ||
-            contains_nocase(name, L"mx keys") ||
-            contains_nocase(name, L"k380") ||
-            contains_nocase(name, L"k780") ||
-            contains_nocase(name, L"nuphy") ||
-            contains_nocase(name, L"hhkb") ||
-            contains_nocase(name, L"键盘")) {
-            return OCTANS_DEV_KEYBOARD;
-        }
-
-        if (contains_nocase(name, L"speaker") ||
-            contains_nocase(name, L"soundlink") ||
-            contains_nocase(name, L"soundbar") ||
-            contains_nocase(name, L"音箱") ||
-            contains_nocase(name, L"音响")) {
-            return OCTANS_DEV_SPEAKER;
-        }
-
-        if (contains_nocase(name, L"stylus") ||
-            contains_nocase(name, L"pencil") ||
-            contains_nocase(name, L"surface pen") ||
-            contains_nocase(name, L"s pen") ||
-            contains_nocase(name, L"触控笔")) {
-            return OCTANS_DEV_STYLUS;
-        }
-
-        if (contains_nocase(name, L"headset") ||
-            contains_nocase(name, L"headphone") ||
-            contains_nocase(name, L"wh-1000") ||
-            contains_nocase(name, L"qc35") ||
-            contains_nocase(name, L"qc45") ||
-            contains_nocase(name, L"arctis") ||
-            contains_nocase(name, L"barracuda") ||
-            contains_nocase(name, L"virtuoso") ||
-            contains_nocase(name, L"hs80") ||
-            contains_nocase(name, L"耳机")) {
-            return OCTANS_DEV_HEADSET;
+        static const struct { const wchar_t *kw; uint8_t kind; } kKw[] = {
+            {L"xbox", OCTANS_DEV_GAMEPAD}, {L"controller", OCTANS_DEV_GAMEPAD},
+            {L"gamepad", OCTANS_DEV_GAMEPAD}, {L"dualsense", OCTANS_DEV_GAMEPAD},
+            {L"dualshock", OCTANS_DEV_GAMEPAD}, {L"joy-con", OCTANS_DEV_GAMEPAD},
+            {L"joycon", OCTANS_DEV_GAMEPAD}, {L"joystick", OCTANS_DEV_GAMEPAD},
+            {L"8bitdo", OCTANS_DEV_GAMEPAD}, {L"gamesir", OCTANS_DEV_GAMEPAD},
+            {L"flydigi", OCTANS_DEV_GAMEPAD}, {L"beitong", OCTANS_DEV_GAMEPAD},
+            {L"手柄", OCTANS_DEV_GAMEPAD},
+            {L"mouse", OCTANS_DEV_MOUSE}, {L"mice", OCTANS_DEV_MOUSE},
+            {L"mx master", OCTANS_DEV_MOUSE}, {L"mx anywhere", OCTANS_DEV_MOUSE},
+            {L"mx vertical", OCTANS_DEV_MOUSE}, {L"deathadder", OCTANS_DEV_MOUSE},
+            {L"viper", OCTANS_DEV_MOUSE}, {L"basilisk", OCTANS_DEV_MOUSE},
+            {L"orochi", OCTANS_DEV_MOUSE}, {L"superlight", OCTANS_DEV_MOUSE},
+            {L"鼠标", OCTANS_DEV_MOUSE},
+            {L"keyboard", OCTANS_DEV_KEYBOARD}, {L"keychron", OCTANS_DEV_KEYBOARD},
+            {L"mx keys", OCTANS_DEV_KEYBOARD}, {L"k380", OCTANS_DEV_KEYBOARD},
+            {L"k780", OCTANS_DEV_KEYBOARD}, {L"nuphy", OCTANS_DEV_KEYBOARD},
+            {L"kzzi", OCTANS_DEV_KEYBOARD}, {L"jamesdonkey", OCTANS_DEV_KEYBOARD},
+            {L"hhkb", OCTANS_DEV_KEYBOARD}, {L"键盘", OCTANS_DEV_KEYBOARD},
+            {L"speaker", OCTANS_DEV_SPEAKER}, {L"soundlink", OCTANS_DEV_SPEAKER},
+            {L"soundbar", OCTANS_DEV_SPEAKER}, {L"音箱", OCTANS_DEV_SPEAKER},
+            {L"音响", OCTANS_DEV_SPEAKER},
+            {L"stylus", OCTANS_DEV_STYLUS}, {L"pencil", OCTANS_DEV_STYLUS},
+            {L"surface pen", OCTANS_DEV_STYLUS}, {L"s pen", OCTANS_DEV_STYLUS},
+            {L"触控笔", OCTANS_DEV_STYLUS},
+            {L"headset", OCTANS_DEV_HEADSET}, {L"headphone", OCTANS_DEV_HEADSET},
+            {L"ikf", OCTANS_DEV_HEADSET}, {L"wh-1000", OCTANS_DEV_HEADSET},
+            {L"qc35", OCTANS_DEV_HEADSET}, {L"qc45", OCTANS_DEV_HEADSET},
+            {L"arctis", OCTANS_DEV_HEADSET}, {L"barracuda", OCTANS_DEV_HEADSET},
+            {L"virtuoso", OCTANS_DEV_HEADSET}, {L"hs80", OCTANS_DEV_HEADSET},
+            {L"耳机", OCTANS_DEV_HEADSET},
+        };
+        for (size_t i = 0; i < sizeof(kKw) / sizeof(kKw[0]); ++i) {
+            if (contains_nocase(name, kKw[i].kw)) return (octans_device_kind_t)kKw[i].kind;
         }
     }
 

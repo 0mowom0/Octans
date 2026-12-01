@@ -183,6 +183,8 @@ int octans_proto_parse_ganss_gs3075t(const uint8_t *buf, size_t len, octans_prot
 int octans_proto_parse_redsquare(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_crociris_x7(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_darkrim_shadow(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_ikf_battery(uint8_t out64[64]);
+int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
