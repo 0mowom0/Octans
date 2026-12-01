@@ -105,7 +105,7 @@ void DrawScanRadarIcon(
     float radius
 );
 
-/* Draw bespoke Octans celestial starlight scanning animation (non-cliche polar sonar). */
+/* Draw bespoke Octans scanning animation (variant 0 = polar radar, 1 = constellation lock-on). */
 void DrawCelestialScanAnim(
     ID2D1Factory *factory,
     ID2D1RenderTarget *rt,
@@ -114,7 +114,8 @@ void DrawCelestialScanAnim(
     float base_radius,
     bool is_dark,
     float elapsed_sec,
-    float alpha
+    float alpha,
+    int variant = 0
 );
 
 /* Draw animated scan-complete emerald checkmark bloom (progress in [0..1]). */

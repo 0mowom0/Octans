@@ -47,7 +47,7 @@ struct PanelContext {
     bool backdrop_supported = false;
 
     /* Logical panel dimensions (DIPs) & anchored screen position (px) */
-    float logical_w = 342.0f;
+    float logical_w = 260.0f;
     float logical_h = 338.0f;
     int target_x = 0;
     int target_y = 0;
@@ -85,6 +85,7 @@ struct PanelContext {
     float scan_elapsed_sec = 0.0f;
     float scan_done_sec = 0.0f;
     float scan_overlay_t = 0.0f;
+    int scan_anim_variant = 0; /* 0 = polar radar (Scheme 1), 1 = constellation lock-on (Scheme 4) */
     float refresh_tip_t = 0.0f;
     float refresh_done_sec = 0.0f;
     bool refresh_done_active = false;
@@ -371,16 +372,11 @@ static void ComputeLayoutMetrics() {
     float grid_view_h = 0.0f;
     int cols = 2;
 
-    if (count == 0) {
+    if (count <= 1) {
         cols = 1;
-        g_panel.logical_w = 308.0f;
-        grid_content_h = (st.demo_hooks.on_action != nullptr) ? 116.0f : kCardH;
-        grid_view_h = grid_content_h;
-    } else if (count == 1) {
-        cols = 1;
-        grid_w = kCardW + (st.update_available ? 108.0f : 76.0f); /* Comfortable header clearance */
+        grid_w = kCardW + (st.update_available ? 108.0f : 76.0f); /* Consistent 1-device width & header clearance */
         g_panel.logical_w = kPanelPadX * 2.0f + grid_w;
-        grid_content_h = kCardH;
+        grid_content_h = (count == 0 && st.demo_hooks.on_action != nullptr) ? 116.0f : kCardH;
         grid_view_h = grid_content_h;
     } else {
         cols = 2;
@@ -1308,11 +1304,12 @@ static void RenderPanel(HDC paint_dc = nullptr) {
         bool compact_scan = (vr_h < 150.0f);
 
         float vcx = (vr.left + vr.right) * 0.5f;
-        float vcy = (vr.top + vr.bottom) * 0.5f - (compact_scan ? 13.0f : 14.0f);
-        float msg_top = vcy + (compact_scan ? 38.0f : 44.0f);
-        D2D1_RECT_F msg_rc = MakeRect(vr.left + 8.0f, msg_top, vr.right - 8.0f, msg_top + (compact_scan ? 22.0f : 24.0f));
+        float vcy = (vr.top + vr.bottom) * 0.5f - (compact_scan ? 17.0f : 17.0f);
+        float msg_h = compact_scan ? 22.0f : 24.0f;
 
         if (st.scan_phase == SCAN_COMPLETE || g_panel.scan_done_sec > 0.001f) {
+            float done_msg_top = vcy + (compact_scan ? 44.0f : 50.0f);
+            D2D1_RECT_F msg_rc = MakeRect(vr.left + 8.0f, done_msg_top, vr.right - 8.0f, done_msg_top + msg_h);
             DrawScanCompleteAnim(
                 g_panel.d2d_factory.Get(),
                 ctx,
@@ -1334,6 +1331,8 @@ static void RenderPanel(HDC paint_dc = nullptr) {
             set_col(st.is_dark ? HexColor(0x34D399, 0.98f) : HexColor(0x059669, 0.98f), ov_a);
             DrawProgressiveRevealText(ctx, done_lbl, g_panel.fmt_empty.Get(), msg_rc, brush.Get(), rev);
         } else {
+            float scan_msg_top = vcy + (compact_scan ? 50.0f : 58.0f);
+            D2D1_RECT_F msg_rc = MakeRect(vr.left + 8.0f, scan_msg_top, vr.right - 8.0f, scan_msg_top + msg_h);
             DrawCelestialScanAnim(
                 g_panel.d2d_factory.Get(),
                 ctx,
@@ -1342,7 +1341,8 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                 compact_scan ? 18.5f : 21.0f,
                 st.is_dark,
                 g_panel.scan_elapsed_sec,
-                content_alpha * ov_a
+                content_alpha * ov_a,
+                g_panel.scan_anim_variant
             );
 
             /* 5 rotating reassuring phrases: 0.72s left-to-right reveal + 3.00s steady hold + 0.38s fade */
@@ -1986,6 +1986,15 @@ static LRESULT CALLBACK PanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+static void RandomizeScanAnimVariant() {
+    static uint32_t s_scan_rng = 0u;
+    LARGE_INTEGER qpc = {};
+    QueryPerformanceCounter(&qpc);
+    s_scan_rng = s_scan_rng * 1664525u + 1013904223u +
+                 static_cast<uint32_t>(qpc.LowPart ^ GetTickCount());
+    g_panel.scan_anim_variant = static_cast<int>((s_scan_rng >> 16) & 1u);
+}
+
 bool PanelInit() {
     static const wchar_t *kPanelClass = L"OctansFlyoutWnd";
     HINSTANCE hinst = GetModuleHandleW(nullptr);
@@ -2017,6 +2026,7 @@ bool PanelInit() {
     DisableWindowIme(g_panel.hwnd);
     g_panel.dpi = GetWindowDpiSafe(g_panel.hwnd);
     g_panel.backdrop_supported = ApplyWin11Backdrop(g_panel.hwnd, GetState().is_dark);
+    RandomizeScanAnimVariant();
     ComputeLayoutMetrics();
     return true;
 }
@@ -2206,6 +2216,7 @@ void PanelOnScanStateChanged() {
         }
         g_panel.scan_elapsed_sec = 0.0f;
         g_panel.scan_done_sec = 0.0f;
+        RandomizeScanAnimVariant();
         g_panel.hover_card = -1;
         g_panel.tooltip_card = -1;
         g_panel.hover_header_btn = 0;

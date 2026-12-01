@@ -1,9 +1,9 @@
 {
-  "version": "1.2.16",
-  "notes": "v1.2.16：合并 PR #7（感谢 @ShenEnL！）并完整修复前行者 EWEADN X23 Pro 全版本无线/有线识别（远大芯 04F3:026F/026E/026D 跨集合 GetFeature(0x05) 触发 Input 0x04 + 实机满电/5s 心跳兼容；富芮坤 A8A5/A8A4:2255 Scheme C 0xF0 Report ID 与桌面驱动 55 30 A5 2E 2E 校验帧）；修复雷柏 VT9 Air 有线（24AE:4400）0x000E 集合与 32B 长度判定；对照 Linux 内核 hid-playstation.c 补全索尼 PS5 DualSense / Edge（USB 0x01 + 蓝牙只读 GetFeature 0x05 激活 78B 0x31）与 PS4 DualShock 4（USB 0x01 + 蓝牙 0x11 + 官方无线适配器 054C:0BA0 断连位检测）全模式电量支持。",
-  "sha256": "FECAE127D1423FC00E0188F93F869FA33C79D74D305A218ABD445834761C21D9",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe",
+  "version": "1.2.17",
+  "notes": "v1.2.17：全新升级扫描动画——每次扫描随机呈现「南天极扇扫雷达 + 信号星点回波」或「星座引力连线 + 节点捕获」两种星光动效；优化扫描中与扫描完成提示文字垂直间距避免与动效元素重叠；统一初始/空状态面板宽度与单设备宽度一致（260 dp），消除扫描到展示单设备时的宽度跳变。",
+  "sha256": "480F60F7FD4BB3626DA83E10AEC92C561FF81FDFC369E25929E46BBB2D7D3054",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

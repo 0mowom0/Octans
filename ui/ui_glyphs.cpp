@@ -836,33 +836,6 @@ void DrawScanRadarIcon(
     }
 }
 
-static void DrawFourPointSparkle(
-    ID2D1Factory *factory,
-    ID2D1RenderTarget *rt,
-    ID2D1Brush *brush,
-    float cx, float cy,
-    float r
-) {
-    if (!factory || !rt || !brush || r < 0.6f) return;
-    ComPtr<ID2D1PathGeometry> geo;
-    if (FAILED(factory->CreatePathGeometry(geo.Put()))) return;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(geo->Open(sink.Put()))) return;
-
-    float inner = r * 0.24f;
-    sink->BeginFigure(MakePt(cx, cy - r), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddLine(MakePt(cx + inner, cy - inner));
-    sink->AddLine(MakePt(cx + r, cy));
-    sink->AddLine(MakePt(cx + inner, cy + inner));
-    sink->AddLine(MakePt(cx, cy + r));
-    sink->AddLine(MakePt(cx - inner, cy + inner));
-    sink->AddLine(MakePt(cx - r, cy));
-    sink->AddLine(MakePt(cx - inner, cy - inner));
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    sink->Close();
-    rt->FillGeometry(geo.Get(), brush);
-}
-
 void DrawCelestialScanAnim(
     ID2D1Factory *factory,
     ID2D1RenderTarget *rt,
@@ -871,74 +844,178 @@ void DrawCelestialScanAnim(
     float base_radius,
     bool is_dark,
     float elapsed_sec,
-    float alpha
+    float alpha,
+    int variant
 ) {
     if (!factory || !rt || alpha <= 0.01f) return;
 
-    D2D1_COLOR_F star_col = is_dark ? HexColor(0x56C4F5, 1.0f) : HexColor(0x1B9AD6, 1.0f);
-    D2D1_COLOR_F accent_col = is_dark ? HexColor(0x34D399, 1.0f) : HexColor(0x10B981, 1.0f);
+    D2D1_COLOR_F pri  = is_dark ? HexColor(0x56C4F5, 1.0f) : HexColor(0x0EA5E9, 1.0f);
+    D2D1_COLOR_F mint = is_dark ? HexColor(0x34DE89, 1.0f) : HexColor(0x10B981, 1.0f);
+
+    /* 1. Shared soft radial glow behind the scanning field */
+    float halo_r = base_radius * 2.50f;
+    float halo_a = (variant == 1 ? (is_dark ? 0.13f : 0.08f) : (is_dark ? 0.14f : 0.09f)) * alpha;
+    D2D1_GRADIENT_STOP stops[2] = {
+        { 0.0f, { pri.r, pri.g, pri.b, halo_a } },
+        { 1.0f, { pri.r, pri.g, pri.b, 0.0f } }
+    };
+    ComPtr<ID2D1GradientStopCollection> stop_col;
+    ComPtr<ID2D1RadialGradientBrush> rad_br;
+    D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES rgp = {
+        MakePt(cx, cy), MakePt(0.0f, 0.0f), halo_r, halo_r
+    };
+    if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 2, stop_col.Put())) &&
+        SUCCEEDED(rt->CreateRadialGradientBrush(rgp, stop_col.Get(), rad_br.Put()))) {
+        rt->FillEllipse(MakeEllipse(cx, cy, halo_r, halo_r), rad_br.Get());
+    }
 
     ComPtr<ID2D1SolidColorBrush> br;
-    if (FAILED(rt->CreateSolidColorBrush(star_col, br.Put()))) return;
+    if (FAILED(rt->CreateSolidColorBrush(pri, br.Put()))) return;
 
-    /* 1. Soft breathing celestial aura halo behind the Octans Logo */
-    float breath = 0.5f + 0.5f * sinf(elapsed_sec * 2.6f);
-    D2D1_COLOR_F aura = star_col;
-    aura.a = (is_dark ? 0.13f : 0.10f) * (0.65f + 0.35f * breath) * alpha;
-    br->SetColor(aura);
-    rt->FillEllipse(MakeEllipse(cx, cy, base_radius * (1.25f + 0.14f * breath), base_radius * (1.25f + 0.14f * breath)), br.Get());
+    if (variant == 1) {
+        /* Scheme 4: Octans Constellation Gravity Links + Starlight Node Lock-On */
+        D2D1_POINT_2F pts[6];
+        float tw[6];
+        for (int i = 0; i < 6; ++i) {
+            float fi = static_cast<float>(i);
+            float base_a = (fi / 6.0f) * kPi * 2.0f;
+            float spd = (i % 2 == 0) ? 0.42f : -0.34f;
+            float a = base_a + elapsed_sec * spd + sinf(elapsed_sec * 0.9f + fi) * 0.22f;
+            float rad = base_radius * (1.58f + static_cast<float>(i % 3) * 0.30f + 0.12f * sinf(elapsed_sec * 1.4f + fi * 1.3f));
+            pts[i] = MakePt(cx + cosf(a) * rad, cy + sinf(a) * rad);
+            tw[i] = 0.5f + 0.5f * sinf(elapsed_sec * 2.8f + fi * 1.9f);
+        }
 
-    /* 2. Three staggered expanding polar starlight sonar pulses */
-    for (int i = 0; i < 3; ++i) {
-        float phase = fmodf(elapsed_sec * 0.46f + static_cast<float>(i) / 3.0f, 1.0f);
-        float ease = EaseOutCubic(phase);
-        float r = LerpF(base_radius * 0.92f, base_radius * 2.55f, ease);
-        float wave_a = sinf(phase * kPi) * (1.0f - phase * 0.35f) * (is_dark ? 0.44f : 0.36f) * alpha;
-        D2D1_COLOR_F wc = (i == 1) ? accent_col : star_col;
-        wc.a = wave_a;
-        br->SetColor(wc);
-        rt->DrawEllipse(MakeEllipse(cx, cy, r, r), br.Get(), LerpF(1.6f, 0.75f, ease));
-    }
+        float max_d = base_radius * 2.35f;
+        for (int i = 0; i < 6; ++i) {
+            for (int j = i + 1; j < 6; ++j) {
+                float dx = pts[i].x - pts[j].x;
+                float dy = pts[i].y - pts[j].y;
+                float dist = sqrtf(dx * dx + dy * dy);
+                if (dist < max_d && max_d > 0.01f) {
+                    float f = 1.0f - dist / max_d;
+                    D2D1_COLOR_F lc = pri;
+                    lc.a = f * (is_dark ? 0.34f : 0.26f) * alpha;
+                    if (lc.a > 0.005f) {
+                        br->SetColor(lc);
+                        rt->DrawLine(pts[i], pts[j], br.Get(), 0.95f, round_cap_style);
+                    }
+                }
+            }
 
-    /* 3. Two delicate inclined orbital tracks + 4 drifting twinkling starlight sparkles */
-    D2D1_MATRIX_3X2_F prev_xf = {};
-    rt->GetTransform(&prev_xf);
-    static const float tilts[2] = { -22.0f, 22.0f };
-    for (int o = 0; o < 2; ++o) {
-        D2D1_MATRIX_3X2_F rot = MatrixRotation(tilts[o], cx, cy);
-        D2D1_MATRIX_3X2_F comb = {};
-        comb._11 = rot._11 * prev_xf._11 + rot._12 * prev_xf._21;
-        comb._12 = rot._11 * prev_xf._12 + rot._12 * prev_xf._22;
-        comb._21 = rot._21 * prev_xf._11 + rot._22 * prev_xf._21;
-        comb._22 = rot._21 * prev_xf._12 + rot._22 * prev_xf._22;
-        comb._31 = rot._31 * prev_xf._11 + rot._32 * prev_xf._21 + prev_xf._31;
-        comb._32 = rot._31 * prev_xf._12 + rot._32 * prev_xf._22 + prev_xf._32;
-        rt->SetTransform(comb);
+            float s = sinf(elapsed_sec * 1.65f - static_cast<float>(i) * 1.05f);
+            if (s > 0.0f) {
+                float s2 = s * s;
+                float lock = s2 * s2 * s;
+                if (lock > 0.04f) {
+                    D2D1_COLOR_F tc = (i % 2 == 0) ? pri : mint;
+                    tc.a = lock * (is_dark ? 0.65f : 0.52f) * alpha;
+                    br->SetColor(tc);
+                    D2D1_POINT_2F mid = MakePt(cx + (pts[i].x - cx) * 0.48f, cy + (pts[i].y - cy) * 0.48f);
+                    rt->DrawLine(pts[i], mid, br.Get(), 1.2f, round_cap_style);
+                }
+            }
+        }
 
-        float rx = base_radius * (o == 0 ? 1.98f : 1.72f);
-        float ry = base_radius * (o == 0 ? 0.84f : 0.72f);
-        D2D1_COLOR_F oc = star_col;
-        oc.a = (is_dark ? 0.16f : 0.14f) * alpha;
-        br->SetColor(oc);
-        rt->DrawEllipse(MakeEllipse(cx, cy, rx, ry), br.Get(), 0.9f);
+        for (int i = 0; i < 6; ++i) {
+            D2D1_COLOR_F nc = (i % 2 == 0) ? pri : mint;
+            nc.a = (0.45f + 0.55f * tw[i]) * alpha;
+            br->SetColor(nc);
+            float nr = 1.8f + 1.1f * tw[i];
+            rt->FillEllipse(MakeEllipse(pts[i].x, pts[i].y, nr, nr), br.Get());
+        }
+    } else {
+        /* Scheme 1: South Celestial Pole Sector Radar + Starlight Echo Blips */
+        D2D1_COLOR_F ring_c = is_dark ? HexColor(0xCBD5E1, 1.0f) : HexColor(0x0F172A, 1.0f);
+        static const float mults[2] = { 1.55f, 2.25f };
+        for (int i = 0; i < 2; ++i) {
+            D2D1_COLOR_F c = ring_c;
+            c.a = (is_dark ? (i == 0 ? 0.14f : 0.09f) : (i == 0 ? 0.11f : 0.07f)) * alpha;
+            br->SetColor(c);
+            rt->DrawEllipse(MakeEllipse(cx, cy, base_radius * mults[i], base_radius * mults[i]), br.Get(), 1.0f);
+        }
+        for (int k = 0; k < 4; ++k) {
+            float a = static_cast<float>(k) * (kPi * 0.5f);
+            D2D1_COLOR_F tc = ring_c;
+            tc.a = (is_dark ? 0.22f : 0.16f) * alpha;
+            br->SetColor(tc);
+            rt->DrawLine(
+                MakePt(cx + cosf(a) * base_radius * 2.15f, cy + sinf(a) * base_radius * 2.15f),
+                MakePt(cx + cosf(a) * base_radius * 2.38f, cy + sinf(a) * base_radius * 2.38f),
+                br.Get(), 1.1f, round_cap_style
+            );
+        }
 
-        for (int k = 0; k < 2; ++k) {
-            float dir = (o == 0) ? 1.0f : -1.0f;
-            float ang = elapsed_sec * dir * (1.25f + 0.35f * o) + static_cast<float>(k) * kPi + static_cast<float>(o) * 0.9f;
-            float sx = cx + cosf(ang) * rx;
-            float sy = cy + sinf(ang) * ry;
-            float twinkle = 0.55f + 0.45f * sinf(elapsed_sec * 4.5f + static_cast<float>(o * 2 + k) * 1.7f);
-            D2D1_COLOR_F sc = (k == 0) ? star_col : accent_col;
-            sc.a = twinkle * 0.92f * alpha;
-            br->SetColor(sc);
-            DrawFourPointSparkle(factory, rt, br.Get(), sx, sy, 2.2f + 1.4f * twinkle);
+        float sweep = fmodf(elapsed_sec * 2.05f, kPi * 2.0f);
+        constexpr int kSlices = 16;
+        constexpr float kSpan = 1.05f;
+        float R = base_radius * 2.25f;
+
+        for (int s = 0; s < kSlices; ++s) {
+            float f0 = static_cast<float>(s) / static_cast<float>(kSlices);
+            float f1 = static_cast<float>(s + 1) / static_cast<float>(kSlices);
+            float a0 = sweep - kSpan * (1.0f - f0);
+            float a1 = sweep - kSpan * (1.0f - f1);
+
+            ComPtr<ID2D1PathGeometry> wedge;
+            ComPtr<ID2D1GeometrySink> sink;
+            if (SUCCEEDED(factory->CreatePathGeometry(wedge.Put())) && SUCCEEDED(wedge->Open(sink.Put()))) {
+                sink->BeginFigure(MakePt(cx, cy), D2D1_FIGURE_BEGIN_FILLED);
+                sink->AddLine(MakePt(cx + cosf(a0) * R, cy + sinf(a0) * R));
+                D2D1_ARC_SEGMENT arc = {};
+                arc.point = MakePt(cx + cosf(a1) * R, cy + sinf(a1) * R);
+                arc.size.width = R;
+                arc.size.height = R;
+                arc.rotationAngle = 0.0f;
+                arc.sweepDirection = D2D1_SWEEP_DIRECTION_CLOCKWISE;
+                arc.arcSize = D2D1_ARC_SIZE_SMALL;
+                sink->AddArc(arc);
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink->Close();
+
+                D2D1_COLOR_F wc = pri;
+                wc.a = (f1 * f1) * (is_dark ? 0.16f : 0.12f) * alpha;
+                if (wc.a > 0.004f) {
+                    br->SetColor(wc);
+                    rt->FillGeometry(wedge.Get(), br.Get());
+                }
+            }
+        }
+
+        D2D1_COLOR_F ray_c = pri;
+        ray_c.a = (is_dark ? 0.72f : 0.58f) * alpha;
+        br->SetColor(ray_c);
+        rt->DrawLine(
+            MakePt(cx + cosf(sweep) * base_radius * 0.95f, cy + sinf(sweep) * base_radius * 0.95f),
+            MakePt(cx + cosf(sweep) * R, cy + sinf(sweep) * R),
+            br.Get(), 1.4f, round_cap_style
+        );
+
+        static const float b_ang[3] = { 0.75f, 2.85f, 4.95f };
+        static const float b_rad[3] = { 1.55f, 2.05f, 1.72f };
+        for (int i = 0; i < 3; ++i) {
+            float delta = fmodf(sweep - b_ang[i] + kPi * 2.0f, kPi * 2.0f);
+            float life = delta / (kPi * 2.0f);
+            if (life < 0.55f) {
+                float fade = powf(1.0f - life / 0.55f, 1.8f) * alpha;
+                float bx = cx + cosf(b_ang[i]) * base_radius * b_rad[i];
+                float by = cy + sinf(b_ang[i]) * base_radius * b_rad[i];
+                D2D1_COLOR_F bc = (i == 1) ? pri : mint;
+
+                bc.a = fade * 0.55f;
+                br->SetColor(bc);
+                float er = 3.0f + 11.0f * EaseOutCubic(life / 0.55f);
+                rt->DrawEllipse(MakeEllipse(bx, by, er, er), br.Get(), 1.1f);
+
+                bc.a = fade * 0.95f;
+                br->SetColor(bc);
+                rt->FillEllipse(MakeEllipse(bx, by, 2.5f, 2.5f), br.Get());
+            }
         }
     }
-    rt->SetTransform(prev_xf);
-    (void)round_cap_style;
 
-    /* 4. Centered gently breathing Octans Logo */
-    float logo_r = base_radius * (1.0f + 0.032f * sinf(elapsed_sec * 2.6f));
+    /* Centered gently breathing Octans Logo */
+    float logo_r = base_radius * (1.0f + (variant == 1 ? 0.022f * sinf(elapsed_sec * 2.2f) : 0.025f * sinf(elapsed_sec * 2.4f)));
     DrawOctansLogo(factory, rt, cx, cy, logo_r, is_dark, false, 1.0f, alpha);
 }
 
