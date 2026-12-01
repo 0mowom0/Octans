@@ -151,8 +151,6 @@ static size_t select_candidates(const octans_hid_info_t *info,
         out[n++] = VAR_ATK_54L15_64B;
     } else if (up == 0xFF05u && feat_l >= 64u) {
         out[n++] = VAR_INDEP_VAXEE;
-    } else if (up == 0xFF1Cu && u == 0x0092u && out_l >= 32u) {
-        out[n++] = VAR_KB_ATK_EVISION;
     } else if ((up == 0xFF01u || up == 0xFF0Bu) && out_l >= 61u && in_l >= 61u) {
         out[n++] = VAR_INDEP_MCHOSE_HID4D;
         if (feat_l >= 20u) out[n++] = VAR_INDEP_MCHOSE_M7;

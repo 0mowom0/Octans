@@ -1,9 +1,9 @@
 {
-  "version": "1.2.20",
-  "notes": "v1.2.20：新增盖世小鸡超新星（GameSir Super Nova / T4 Nova Pro）与魔蛛 Pro（Tarantula Pro / T3 Pro）2.4G 接收器及有线模式原生电量读取（3537:103E/100E/1050，32B Report 0x07 查询与 0x06 精准电量/充电态解析）；修复迈从 MCHOSE G9 Pro / V9 Pro（291D:385D / 41E4）无线耳机漏配 UsagePage 0xFF90 导致无法识别的问题；新增维咖 WEIKAV NUT75（0C45:FEF9）2.4G 候选适配；精简引擎重复 HID 读写循环并将单元测试增至 1430 项（100% 通过）。",
-  "sha256": "B1A2917198B076E81B5D2A469C319B8799D6D9A1F626917CF5949EFC49A56429",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.20/Octans-Setup-v1.2.20.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.20/Octans-Setup-v1.2.20.exe",
+  "version": "1.2.21",
+  "notes": "v1.2.21：修复 SONiX 有线键盘（320F:505E）因 broad_scan 宽泛探测 0xFF1C:0x0092 导致反复重连；修复因科特 G24（093A:522C）把 0x89 命令回显误判成 9% 充电的问题，并同步适配同方案狼蛛 SC900 Pro；修复瓦尔基里 VK M5（374A:A322）荣元 0xF7 协议兼容 Report 0x03 与休眠过滤；按飞智官方空间站 4.2.3.1 修复黑武士 2/4 Pro DInput 电量解析并新增冰原狼 4 适配；新增高斯 GS3104T PRO、狼途 LT95 V2、北通鲲鹏 20BC 通配及雷柏 VT3S/VT7/VT9 MAX V2 完整校验，精简引擎至 399 KB 并将单元测试增至 1475 项（100% 通过）。",
+  "sha256": "551AA530493BE001C1257E2599951298EBA1C9553514FB869BD4A5D2E05335F9",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.21/Octans-Setup-v1.2.21.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.21/Octans-Setup-v1.2.21.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

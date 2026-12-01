@@ -3680,6 +3680,104 @@ static void test_v1220_mchose_gamesir_weikav(void) {
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
 }
 
+static void test_v1221_issues_batch(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. #19 SONiX wired keyboard 320F:505E must NOT match any prototable row */
+    ASSERT_EQ_INT(-1, first_matching_variant(0x320Fu, 0x505Eu, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT(-1, first_matching_variant(0x0C45u, 0x7903u, 0xFF1Cu, 0x0092u, 1));
+
+    /* 2. #10 INCOTT G24 & #23 AULA SC900 Pro (PixArt 093A:522C/622C 0x09/0x89) */
+    const uint8_t inc89_g24[9] = {0x09, 0x89, 69, 0x01, 0x03, 0x02, 0x00, 0x00, 0x5A};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_incott(inc89_g24, sizeof(inc89_g24), &r));
+    ASSERT_EQ_INT(69, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    const uint8_t inc89_wired[9] = {0x09, 0x89, 88, 0x02, 0x03, 0x01, 0x00, 0x00, 0x5A};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_incott(inc89_wired, sizeof(inc89_wired), &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, r.conn);
+    /* Missing 0x5A marker must reject 0x89 echo (never decode 0x89 as 9% charging!) */
+    const uint8_t inc89_bad[9] = {0x09, 0x89, 69, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
+    ASSERT_EQ_INT(0, octans_proto_parse_incott(inc89_bad, sizeof(inc89_bad), &r));
+    /* Old firmware Input Report 0x09 layout [09, chg=1, batt=74, dpi=2, rate=3, 0, 0, 0] */
+    const uint8_t inc_old_in[9] = {0x09, 0x01, 74, 0x02, 0x03, 0x00, 0x00, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_incott(inc_old_in, sizeof(inc_old_in), &r));
+    ASSERT_EQ_INT(74, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    /* AULA SC900PRO product string on 093A:522C FF05:0001 matches VAR_INDEP_INCOTT_09 */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x093Au; info.pid = 0x522Cu; info.usage_page = 0xFF05u; info.usage = 0x0001u; info.interface_num = 3;
+    wcsncpy(info.product, L"SC900PRO", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_INCOTT_09, first_matching_variant_info(&info));
+
+    /* 3. #16 VALKYRIE VK M5 (374A:A322 RongYuan 0xF7 Report ID 0x03, canRead=0) */
+    ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant(0x374Au, 0xA322u, 0xFFFFu, 0x0002u, 2));
+    uint8_t vkm5_awake[65] = {0x03, 0x00, 0x00, 0x62, 0x01, 0x00, 0x01, 0x02, 0x00, 0x00, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rongyuan_f7(vkm5_awake, sizeof(vkm5_awake), &r));
+    ASSERT_EQ_INT(98, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE, r.kind);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    uint8_t vkm5_sleep[65] = {0x03};
+    ASSERT_EQ_INT(0, octans_proto_parse_rongyuan_f7(vkm5_sleep, sizeof(vkm5_sleep), &r));
+    uint8_t vkm5_asleep[65] = {0x03, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x02};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rongyuan_f7(vkm5_asleep, sizeof(vkm5_asleep), &r));
+    ASSERT_EQ_INT(1, r.asleep);
+
+    /* 4. #20/#12/#17 Flydigi V1 nibble battery & V2 Direwolf 4 (FP4) */
+    uint8_t fd1_v4p[32] = {0x04, 0, 0, 85u, 0, 1, 2, 3, 4, 0x12, 0x34, 0x04u, 0u, 0u, 1u, 0xECu};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v1(fd1_v4p, sizeof(fd1_v4p), &r));
+    ASSERT_EQ_INT(80, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    fd1_v4p[11] = 0x13u; /* charging 60% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v1(fd1_v4p, sizeof(fd1_v4p), &r));
+    ASSERT_EQ_INT(60, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    fd1_v4p[11] = 0x25u; /* full 100% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v1(fd1_v4p, sizeof(fd1_v4p), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    fd1_v4p[11] = 0x30u; /* invalid status nibble */
+    ASSERT_EQ_INT(0, octans_proto_parse_flydigi_v1(fd1_v4p, sizeof(fd1_v4p), &r));
+    /* Direwolf 4 (FP4, dev_id=132) on 0x37D7 UP=0xFFA0:0x0000 */
+    ASSERT_EQ_INT((int)VAR_INDEP_FLYDIGI_V2, first_matching_variant(0x37D7u, 0x2601u, 0xFFA0u, 0x0000u, 1));
+    uint8_t dw4_rep[32] = {0x5A, 0xA5, 0x01, 0x00, 0x00, 132u, 0x01, 0, 0, 0, 0, 0x04};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v2(dw4_rep, sizeof(dw4_rep), 0x2601u, 1, &r));
+    ASSERT_EQ_INT(80, r.battery_percent);
+    ASSERT_TRUE(wcscmp(r.name, L"Flydigi Direwolf 4") == 0);
+
+    /* 5. #8 GANSS GS3104T PRO (05AC:024F) & #15 LANGTU LT95 V2 (0C45:FEFC / 8006) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    wcsncpy(info.product, L"GS3104T-PRO 2.4G", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+    wcsncpy(info.product, L"Apple Magic Keyboard", 63);
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_AULA_KBD_AA);
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant(0x0C45u, 0xFEFCu, 0xFF60u, 0x0061u, 1));
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x0C45u; info.pid = 0x8006u; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    wcsncpy(info.product, L"LT95V2-USB", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+    wcsncpy(info.product, L"Generic Keyboard", 63);
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_AULA_KBD_AA);
+
+    /* 6. #6/#18 Rapoo VT3S MAX / VT7 MAX V2 / VT9 MAX V2 & #9 Beitong wildcard */
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1421u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B07u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B05u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B08u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_BEITONG_KP40, first_matching_variant(0x20BCu, 0x5128u, 0x00FFu, 0x0003u, 1));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3713,6 +3811,7 @@ int main(void) {
     test_v1219_vgn_vhub_suite();
     test_v1219_bugs_keychron_sc580_rk_atk();
     test_v1220_mchose_gamesir_weikav();
+    test_v1221_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
