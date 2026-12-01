@@ -5,10 +5,12 @@ halobattery.zip
 HaloBattery-main/
 .workbuddy/
 
-# Local AI / dev workflow tooling (never publish)
+# Local AI / dev workflow tooling & secrets (never publish)
 .agent/
 .trellis/
 AGENTS.md
+.env
+.env.*
 
 # Internal dev research notes (publish user-facing docs only)
 docs/01-*.md
