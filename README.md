@@ -84,7 +84,7 @@
 | **ATK / VXE / VGN / 兰族 LAMZU / Finalmouse / 忍者 Ninjutso / Pulsar / 影魔 WLmouse / 唯硕 Waizowl** | ATK / VXE 蜻蜓 R1、F1、A9、X1、V3 星闪鼠标及 **VGN VXE75 V2** / V75X / A87 / A98 键盘；兰族 Maya X / Inca / Atlantis；**Finalmouse UltralightX（ULX）**；忍者 **Sora V3** / Sora V2；Pulsar X2 / Xlite；影魔 Beast X；**唯硕 OGM 8K**；G-Wolves / VAXEE / NZXT / Hitscan / Glorious / Endgame Gear / 扎品 Z1 Pro·Z2 |
 | **迈从 MCHOSE** | A7 / M7 / L7 / G3 / G7 / G7 MAX / A5 / K5 / R7 等无线鼠标；G87 V3 / K87 V3 / G98 V3 / K99 V3 / G87 V2 / G75 V2 / K87S / X75 / Z75 及磁轴机械键盘；V9 / V9 Turbo / V9 Pro 2 / S9 / R9 等无线耳机 |
 | **凌豹 LEOBOG / 狼蛛 AULA / WOB / 艾酷 Akko / 魔极客 MonsGeek** | 凌豹 Hi75C Pro / Hi98 Pro / Hi87 Pro / Hi8 / AMG65 键盘与 GM2 鼠标；狼蛛 F75 / F87 / F87 Pro V2C / F99；WOB Rainy75 V2 / Zen65 / Rainy S1；艾酷 Akko / 魔极客 MonsGeek 三模键盘（含 FUN60 Pro） |
-| **达摩鲨 Darmoshark / 多彩 Delux / 英菲克 Inphic / 黑爵 AJAZZ / 达尔优 Dareu / 红龙 Redragon / 宜丽客 ELECOM** | 达摩鲨 M3 / M3S / M2 / M5 / N3 / N5 鼠键；**多彩 M800 Pro**；**英菲克 In9 Pro / KP 8K**；黑爵 AJ179 / AK820；达尔优 A950 / A900；红龙 **M690 PRO** / M991 / M918；**宜丽客 BlueLED 无线鼠标**；前行者 S9 / H2；**CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
+| **达摩鲨 Darmoshark / 多彩 Delux / 英菲克 Inphic / 黑爵 AJAZZ / 达尔优 Dareu / 红龙 Redragon / 宜丽客 ELECOM** | 达摩鲨 M3 / M3S / M2 / M5 / N3 / N5 鼠键；**多彩 M800 Pro**；**英菲克 In9 Pro / KP 8K**；黑爵 AJ179 / AK820；达尔优 A950 / A900；红龙 **M690 PRO** / M991 / M918；**宜丽客 BlueLED 无线鼠标**；前行者 S9 / H2 / **X23 Pro**；**CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
 | **机械师 Machenike / 雷神 ThundeRobot / 因科特 INCOTT / 攻击鲨 Attack Shark / 血手幽灵 Bloody / Bytech 916** | 机械师 L8 MAX、雷神 ML9 mini / X7s Pro·Max·Ultra；因科特 G23 / G24 / Ghero / Zero；攻击鲨 X11 / X3 / **X3 Max** / X6 / R1；血手幽灵 SG5 Pro 8K；Bytech 916 平台键盘（RK R98Pro V2、VGN V98Pro V3 / V87 V2 / V108、GravaStar 等） |
 | **无线手柄与通用蓝牙外设** | **飞智**八爪鱼 5 / 黑武士 5 Pro / 八爪鱼 6、**盖世小鸡 Cyclone 2 / Nova 2 Lite**、**北通鲲鹏 KP40D**（均已支持 2.4G 私有协议精确电量）、**NVIDIA SHIELD**、**Amazon Luna**、**SInput（ProGCC 等）**、Xbox / XInput 生态、八位堂 8BitDo、索尼 DualSense / DualShock 4、任天堂 Switch Pro / Joy-Con、Steam 手柄；以及绝大多数蓝牙鼠标、键盘与耳机 |
 
@@ -113,7 +113,7 @@ cli/        独立无头命令行工具（支持 list --json、test-rule、probe
 include/    后端与 UI 稳定 C ABI 头文件与版本定义
 assets/     Octans 品牌视觉资产与多分辨率图标
 installer/  Inno Setup 安装脚本与一键打包脚本
-tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（1042 项断言）
+tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（1178 项断言）
 ```
 
 ### 从源码构建
@@ -121,7 +121,7 @@ tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（
 需要 Windows 10/11 与 LLVM-MinGW (UCRT) 工具链（打包安装程序需 Inno Setup 6）：
 
 ```powershell
-# 一键编译命令行工具、运行 1042 项单元测试并构建 build\Octans.exe
+# 一键编译命令行工具、运行 1178 项单元测试并构建 build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # 一键构建并打包为 Windows 安装程序（输出 dist\Octans-Setup-v1.2.9.exe）

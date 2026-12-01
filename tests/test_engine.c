@@ -2908,6 +2908,15 @@ static void test_v1212_bt_hfp_ikf_kzzi_jd(void) {
     ASSERT_EQ_INT(OCTANS_DEV_HEADSET,  octans_bt_infer_kind(L"iKF-King Pro", 0u, 0, 0));
 }
 
+static int first_matching_variant_info(const octans_hid_info_t *info) {
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], info)) {
+            return (int)g_protocols[i].variant;
+        }
+    }
+    return -1;
+}
+
 static void test_v1213_valkyrie_eweadn_rapoo(void) {
     octans_proto_reading_t r;
 
@@ -2984,8 +2993,21 @@ static void test_v1213_valkyrie_eweadn_rapoo(void) {
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
 
     /* 6. EWEADN X23 Pro yuandaxin (04F3:026F / 026E) Input Report 0x04 */
-    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant(0x04F3u, 0x026Fu, 0xFF00u, 0x0001u, 1));
-    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant(0x04F3u, 0x026Eu, 0xFF00u, 0x0001u, 1));
+    /* Real receiver descriptor: the 0x04 push lives on the 0x000A input collection (IN=32, MI=01);
+     * the Feature-only trigger sibling (IN=0, FEAT=136) and the system mouse/keyboard collections
+     * with IN<6 must not match. Wired 026E keeps matching on any input-capable vendor collection. */
+    octans_hid_info_t yinfo;
+    memset(&yinfo, 0, sizeof(yinfo));
+    yinfo.vid = 0x04F3u; yinfo.pid = 0x026Fu; yinfo.usage_page = 0x000Au; yinfo.interface_num = 1;
+    strcpy(yinfo.group_key, "vid_04f3&pid_026f");
+    yinfo.input_len = 32u;
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant_info(&yinfo));
+    yinfo.input_len = 0u; yinfo.feature_len = 136u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&yinfo));
+    yinfo.feature_len = 0u; yinfo.input_len = 3u;   /* consumer-control collection */
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&yinfo));
+    yinfo.pid = 0x026Eu; yinfo.input_len = 8u;
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant_info(&yinfo));
     uint8_t ydx_ok[16] = {0x04, 1u, 2u, 4u, 91u, 1u};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_ok, sizeof(ydx_ok), &r));
@@ -2995,6 +3017,29 @@ static void test_v1213_valkyrie_eweadn_rapoo(void) {
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_off, sizeof(ydx_off), &r));
     ASSERT_EQ_INT(1, r.asleep);
+
+    /* 7. Real 04F3:026F frames: discharging 80% / charging 90% / charge complete 100% (flag stays 01) */
+    const uint8_t ydx_dis[32] = {0x04, 0x01, 0x01, 0x02, 0x50, 0x00, 0x02, 0x00, 0x01, 0x11};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_dis, sizeof(ydx_dis), &r));
+    ASSERT_EQ_INT(80, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    const uint8_t ydx_chg[32] = {0x04, 0x01, 0x01, 0x02, 0x5A, 0x01, 0x02, 0x00, 0x01, 0x11};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ydx_chg, sizeof(ydx_chg), VAR_INDEP_EWEADN_YDX, &r));
+    ASSERT_EQ_INT(90, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    const uint8_t ydx_full[32] = {0x04, 0x01, 0x01, 0x02, 0x64, 0x01, 0x02, 0x00, 0x01, 0x11};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_full, sizeof(ydx_full), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    uint8_t ydx_bad[32];
+    memcpy(ydx_bad, ydx_dis, sizeof(ydx_bad));
+    ydx_bad[4] = 0x65u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_eweadn_ydx(ydx_bad, sizeof(ydx_bad), &r));
+    ASSERT_EQ_INT(0, octans_proto_parse_eweadn_ydx(ydx_dis, 4u, &r));
 }
 
 int main(void) {

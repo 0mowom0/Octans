@@ -239,8 +239,8 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
         for (size_t p = 0; p < g_protocols_count && rcount < 64; ++p) {
             if (!octans_proto_matches_iface(&g_protocols[p], info)) continue;
             octans_proto_reading_t r;
-            if (octans_proto_query_iface(&g_protocols[p], info, eng->cfg.passive_listen_ms,
-                                         eng->cfg.debug_log, &r)) {
+            if (octans_proto_query_iface_ex(&g_protocols[p], info, eng->ifaces, eng->iface_count,
+                                            eng->cfg.passive_listen_ms, eng->cfg.debug_log, &r)) {
                 /* Refine mouse/keyboard kind on generic wildcard rows using sibling HID collections & product string */
                 if (octans_dec16(g_protocols[p].pid, 2u) == 0xFFFFu &&
                     (r.kind == OCTANS_DEV_MOUSE || r.kind == OCTANS_DEV_KEYBOARD ||

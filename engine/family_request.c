@@ -3230,6 +3230,11 @@ int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_
 }
 
 int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    /* Status push (Input Report 0x04, 32B) of the yuandaxin/Elan-VID receiver (04F3:026F), captured live:
+     *   04 | slot | link | type | batt% | charge | rsvd | rsvd | rsvd | rsvd
+     *   04   01     01     02     50      00       02     00     01     11     discharging 80% (matches official driver)
+     *   04   01     01     02     5A      01       02     00     01     11     charging 90%
+     *   04   01     01     02     64      01       02     00     01     11     charge complete: 100% but flag still 01 */
     if (!buf || !out || len < 6u || buf[0] != 0x04u) return 0;
     if (buf[1] == 0u) {
         out->asleep = 1;
@@ -3240,8 +3245,8 @@ int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_r
     uint8_t st = buf[5];
     if (lvl == 0u || lvl > 100u || st > 2u) return 0;
     out->battery_percent = (int8_t)lvl;
-    out->power_state = (st == 1u) ? OCTANS_PWR_CHARGING
-                     : ((st == 2u) ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
+    out->power_state = (st == 2u || (st == 1u && lvl >= 100u)) ? OCTANS_PWR_FULL
+                     : ((st == 1u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     out->valid = 1;
     return 1;
 }
@@ -3568,6 +3573,9 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         return 0;
     }
     if (e->variant == VAR_ROG_AVNERA_HS && info->usage_page < 0xFF00u && info->feature_len < 64u) return 0;
+    /* EWEADN yuandaxin: the 0x04 push needs an Input report; the Feature-only trigger sibling is
+     * located by the runner, and the system-exclusive mouse/keyboard collections are rejected there. */
+    if (e->variant == VAR_INDEP_EWEADN_YDX && info->input_len < 6u) return 0;
     if (e->variant == VAR_KB_GANSS_GS3075T && !wstr_contains_nocase(info->product, L"GS3075T")) return 0;
     if (e->variant == VAR_KB_REDSQUARE && !wstr_contains_nocase(info->product, L"RSQ")) return 0;
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
@@ -3895,7 +3903,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
     octans_hid_dev_t dev;
     int need_read = (e->tx != TX_FEATURE) || (e->variant == VAR_COMPX_B_FEATURE) ||
                     (e->variant == VAR_KB_KEYCHRON) || (e->variant == VAR_INDEP_ALIENWARE) ||
-                    (e->variant == VAR_INDEP_LENOVO_VOIP) || (e->variant == VAR_INDEP_EWEADN_YDX);
+                    (e->variant == VAR_INDEP_LENOVO_VOIP);
     int need_write = (e->tx != TX_FEATURE);
     if (octans_hid_open(info->path, 1, need_read, &dev) < 0 || (need_write && !dev.can_write)) {
         octans_hid_close(&dev);
@@ -5847,18 +5855,6 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             }
-        } else if (e->variant == VAR_INDEP_EWEADN_YDX && dev.feature_len >= 2u &&
-                   dev.input_len >= 6u && dev.can_read) {
-            size_t flen = (dev.feature_len <= sizeof(resp)) ? dev.feature_len : 64u;
-            (void)octans_hid_get_feature(&dev, 0x05u, resp, flen);
-            for (int t = 0; t < 6; ++t) {
-                int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
-                if (n <= 0) break;
-                if (octans_proto_parse_eweadn_ydx(resp, (size_t)n, out)) {
-                    ok = 1;
-                    break;
-                }
-            }
         }
     }
 
@@ -5866,11 +5862,102 @@ static int run_feature_or_output_live(const proto_entry_t *e,
     return ok;
 }
 
-int octans_proto_query_iface(const proto_entry_t *e,
-                             const octans_hid_info_t *info,
-                             uint32_t listen_ms,
-                             int debug_log,
-                             octans_proto_reading_t *out) {
+/* EWEADN X23 Pro (yuandaxin receiver, 04F3:026F): the 0x04 status push arrives on the 0x000A *input*
+ * collection while the trigger is a zero-write GetFeature(0x05) on the receiver's Feature-only
+ * 0x000A collection (136B, returns the static firmware tag "1010"). Verified on real hardware: the
+ * push follows the trigger within ~50 ms; the receiver also repeats it every 5 s on its own, and a
+ * plain control read on any other collection does NOT trigger it. A single-collection layout
+ * (Input + Feature on one interface, e.g. the wired 04F3:026E) is handled on the same interface. */
+static const octans_hid_info_t *find_eweadn_ydx_feature_sibling(const octans_hid_info_t *info,
+                                                                const octans_hid_info_t *ifaces,
+                                                                size_t iface_count) {
+    if (!info || !ifaces) return NULL;
+    for (size_t i = 0; i < iface_count; ++i) {
+        const octans_hid_info_t *s = &ifaces[i];
+        if (s == info || s->is_system_exclusive || s->input_len != 0u || s->feature_len < 2u) continue;
+        if (strcmp(s->group_key, info->group_key) != 0) continue;
+        return s;
+    }
+    return NULL;
+}
+
+static int run_eweadn_ydx_live(const proto_entry_t *e,
+                               const octans_hid_info_t *info,
+                               const octans_hid_info_t *ifaces,
+                               size_t iface_count,
+                               int debug_log,
+                               octans_proto_reading_t *out) {
+    (void)e;
+    if (info->is_system_exclusive || info->input_len < 6u) return 0;
+    octans_hid_dev_t dev;
+    if (octans_hid_open(info->path, 0, 1, &dev) < 0 || !dev.can_read) {
+        octans_hid_close(&dev);
+        return 0;
+    }
+    /* The reader must be open before the trigger: the HID class driver does not replay a push that
+     * landed while no handle existed. */
+    octans_hid_drain(&dev, 8);
+
+    int triggered = 0;
+    if (dev.feature_len >= 2u) {
+        uint8_t feat[160];
+        size_t flen = dev.feature_len <= sizeof(feat) ? dev.feature_len : sizeof(feat);
+        triggered = octans_hid_get_feature(&dev, 0x05u, feat, flen) > 0;
+    } else {
+        octans_hid_info_t *local = NULL;
+        const octans_hid_info_t *sib;
+        if (ifaces) {
+            sib = find_eweadn_ydx_feature_sibling(info, ifaces, iface_count);
+        } else {
+            /* Called without the enumeration snapshot (devices.ini path): look the sibling up once. */
+            local = (octans_hid_info_t *)calloc(OCTANS_MAX_HID_IFACES, sizeof(*local));
+            sib = local ? find_eweadn_ydx_feature_sibling(
+                             info, local, octans_hid_enumerate(local, OCTANS_MAX_HID_IFACES))
+                        : NULL;
+        }
+        if (sib) {
+            octans_hid_dev_t fdev;
+            if (octans_hid_open(sib->path, 0, 0, &fdev) == 0) {
+                uint8_t feat[160];
+                size_t flen = fdev.feature_len ? fdev.feature_len : sib->feature_len;
+                if (flen > sizeof(feat)) flen = sizeof(feat);
+                if (octans_hid_get_feature(&fdev, 0x05u, feat, flen) > 0) {
+                    triggered = 1;
+                } else if (debug_log) {
+                    fprintf(stderr, "[octans] eweadn_ydx trigger GetFeature(0x05) failed err=%d\n",
+                            fdev.last_error);
+                }
+                octans_hid_close(&fdev);
+            }
+        }
+        free(local);
+    }
+
+    /* Triggered: the push lands within ~50 ms. Otherwise wait out one 5 s heartbeat period so the
+     * device still surfaces (slowly) instead of staying invisible. */
+    ULONGLONG deadline = GetTickCount64() + (ULONGLONG)(triggered ? 800u : 5300u);
+    int ok = 0;
+    while (GetTickCount64() < deadline) {
+        uint8_t resp[128];
+        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
+        if (n <= 0) continue;
+        if (octans_proto_parse_eweadn_ydx(resp, (size_t)n, out)) {
+            ok = 1;
+            break;
+        }
+    }
+
+    octans_hid_close(&dev);
+    return ok;
+}
+
+int octans_proto_query_iface_ex(const proto_entry_t *e,
+                                const octans_hid_info_t *info,
+                                const octans_hid_info_t *ifaces,
+                                size_t iface_count,
+                                uint32_t listen_ms,
+                                int debug_log,
+                                octans_proto_reading_t *out) {
     if (!e || !info || !out) return 0;
     init_reading_from_entry(e, info, out);
 
@@ -5879,8 +5966,19 @@ int octans_proto_query_iface(const proto_entry_t *e,
         if (e->variant == VAR_RAZER_PA_HEADSET) return run_razer_pa_live(info, out);
         return run_razer90_live(e, info, out);
     }
+    if (e->variant == VAR_INDEP_EWEADN_YDX) {
+        return run_eweadn_ydx_live(e, info, ifaces, iface_count, debug_log, out);
+    }
     if (e->tx == TX_LISTEN || (e->flags & PROTO_F_PASSIVE_ONLY)) {
         return run_passive_listen_live(e, info, listen_ms, out);
     }
     return run_feature_or_output_live(e, info, debug_log, out);
+}
+
+int octans_proto_query_iface(const proto_entry_t *e,
+                             const octans_hid_info_t *info,
+                             uint32_t listen_ms,
+                             int debug_log,
+                             octans_proto_reading_t *out) {
+    return octans_proto_query_iface_ex(e, info, NULL, 0u, listen_ms, debug_log, out);
 }

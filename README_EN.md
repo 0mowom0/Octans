@@ -84,7 +84,7 @@ Supports wireless mice, keyboards, headsets, and gamepads from **70+ mainstream 
 | **ATK / VXE / VGN / LAMZU / Finalmouse / Ninjutso / Pulsar / WLmouse / Waizowl** | ATK / VXE Dragonfly R1, F1, A9, X1, V3 Nearlink mice & **VGN VXE75 V2** / V75X / A87 / A98 keyboards; LAMZU Maya X / Inca / Atlantis; **Finalmouse UltralightX (ULX)**; Ninjutso **Sora V3** / Sora V2; Pulsar X2 / Xlite; WLmouse Beast X; **Waizowl OGM 8K**; G-Wolves / VAXEE / NZXT / Hitscan / Glorious / Endgame Gear / Zaopin Z1 Pro·Z2 |
 | **MCHOSE** | A7 / M7 / L7 / G3 / G7 / G7 MAX / A5 / K5 / R7 mice; G87 V3 / K87 V3 / G98 V3 / K99 V3 / G87 V2 / G75 V2 / K87S / X75 / Z75 & magnetic/mechanical keyboards; V9 / V9 Turbo / V9 Pro 2 / S9 / R9 headsets |
 | **LEOBOG / AULA / WOB / Akko / MonsGeek** | LEOBOG Hi75C Pro / Hi98 Pro / Hi87 Pro / Hi8 / AMG65 keyboards and GM2 mice; AULA F75 / F87 / F87 Pro V2C / F99; WOB Rainy75 V2 / Zen65 / Rainy S1; Akko / MonsGeek tri-mode keyboards (including FUN60 Pro) |
-| **Darmoshark / Delux / Inphic / AJAZZ / Dareu / Redragon / ELECOM** | Darmoshark M3 / M3S / M2 / M5 / N3 / N5 mice & keyboards; **Delux M800 Pro**; **Inphic In9 Pro / KP 8K**; AJAZZ AJ179 / AK820; Dareu A950 / A900; Redragon **M690 PRO** / M991 / M918; **ELECOM BlueLED wireless mouse**; EWEADN S9 / H2; **CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
+| **Darmoshark / Delux / Inphic / AJAZZ / Dareu / Redragon / ELECOM** | Darmoshark M3 / M3S / M2 / M5 / N3 / N5 mice & keyboards; **Delux M800 Pro**; **Inphic In9 Pro / KP 8K**; AJAZZ AJ179 / AK820; Dareu A950 / A900; Redragon **M690 PRO** / M991 / M918; **ELECOM BlueLED wireless mouse**; EWEADN S9 / H2 / **X23 Pro**; **CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
 | **Machenike / ThundeRobot / INCOTT / Attack Shark / Bloody / Bytech 916** | Machenike L8 MAX, ThundeRobot ML9 mini / X7s Pro·Max·Ultra; INCOTT G23 / G24 / Ghero / Zero; Attack Shark X11 / X3 / **X3 Max** / X6 / R1; A4Tech Bloody SG5 Pro 8K; Bytech 916 tri-mode keyboards (RK R98Pro V2, VGN V98Pro V3 / V87 V2 / V108, GravaStar) |
 | **Controllers & Bluetooth Peripherals** | **Flydigi** Apex 5 / Vader 5 Pro / Apex 6, **GameSir Cyclone 2 / Nova 2 Lite**, **Beitong KP40D** (all direct 2.4G exact HID battery), **NVIDIA SHIELD**, **Amazon Luna**, **SInput (ProGCC etc.)**, Xbox / XInput ecosystem, 8BitDo, Sony DualSense / DualShock 4, Nintendo Switch Pro / Joy-Con, Steam Controller; plus most standard Bluetooth mice, keyboards, and headsets |
 
@@ -113,7 +113,7 @@ cli/        Standalone headless CLI tool (list --json, test-rule, probe --dump)
 include/    Stable C ABI headers and version definitions
 assets/     Octans brand visual assets and multi-DPI icons
 installer/  Inno Setup script and one-click packaging script
-tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1042 assertions)
+tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1178 assertions)
 ```
 
 ### Build from Source
@@ -121,7 +121,7 @@ tests/      Unit tests covering protocol parsing, table lookup, deduplication & 
 Requires Windows 10/11 and the LLVM-MinGW (UCRT) toolchain (plus Inno Setup 6 for packaging):
 
 ```powershell
-# Build CLI, run all 1042 unit tests, and build build\Octans.exe
+# Build CLI, run all 1178 unit tests, and build build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.9.exe)
