@@ -1013,9 +1013,22 @@ int octans_proto_parse_eweadn(const uint8_t *buf, size_t len, octans_proto_readi
     const uint8_t *d = buf;
     size_t n = len;
     if (buf[0] == 0x00u && len >= 4u &&
-        (buf[1] == 0x30u || buf[1] == 0x10u || buf[1] == 0xD1u || buf[1] == 0xC1u)) {
+        (buf[1] == 0x30u || buf[1] == 0x10u || buf[1] == 0xD1u || buf[1] == 0xC1u || buf[1] == 0xC0u)) {
         d = buf + 1;
         n = len - 1u;
+    }
+    if (d[0] == 0xC0u && n >= 4u) {
+        if (d[1] == 0u) {
+            out->asleep = 1;
+            out->power_state = OCTANS_PWR_SLEEPING;
+            return 1;
+        }
+        if (d[2] == 0u || d[2] > 100u || d[3] > 2u) return 0;
+        out->battery_percent = (int8_t)d[2];
+        out->power_state = (d[3] == 1u) ? OCTANS_PWR_CHARGING
+                         : ((d[3] == 2u) ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
+        out->valid = 1;
+        return 1;
     }
     if (d[0] == 0xD1u && d[1] == 0x01u && d[2] <= 100u) {
         out->battery_percent = (int8_t)d[2];
@@ -1036,7 +1049,11 @@ int octans_proto_parse_eweadn(const uint8_t *buf, size_t len, octans_proto_readi
         return 1;
     }
     if (n < 15u || d[1] != 0x00u || d[13] > 100u) return 0;
-    if (d[0] == 0x10u && d[13] == 0u && d[14] == 0u) return 0;
+    if (d[0] == 0x10u && d[14] == 0u) {
+        out->asleep = 1;
+        out->power_state = OCTANS_PWR_SLEEPING;
+        return 1;
+    }
     out->battery_percent = (int8_t)d[13];
     out->power_state = d[12] ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
     out->valid = 1;
@@ -2021,21 +2038,58 @@ int octans_proto_parse_rongyuan_f7(const uint8_t *buf, size_t len, octans_proto_
     if (!buf || !out || len < 7u) return 0;
     const uint8_t *d = NULL;
     size_t n = 0;
-    if (len >= 8u && buf[0] == 0x00u && buf[5] == 0x01u && buf[7] == 0x01u) {
+    if (len >= 8u && buf[0] == 0x00u &&
+        ((buf[5] == 0x01u && buf[7] == 0x01u) ||
+         (buf[1] == 0x01u && buf[6] == 0x01u && buf[7] >= 1u && buf[7] <= 3u))) {
         d = buf + 1;
         n = len - 1u;
-    } else if (buf[4] == 0x01u && buf[6] == 0x01u) {
+    } else if ((buf[4] == 0x01u && buf[6] == 0x01u) ||
+               (buf[0] == 0x01u && buf[5] == 0x01u && buf[6] >= 1u && buf[6] <= 3u)) {
         d = buf;
         n = len;
     } else {
         return 0;
     }
-    if (n < 7u || d[1] > 100u || d[3] > 1u) return 0;
-    if (d[1] == 0u && d[3] == 0u) return 0; /* uninitialized dongle SRAM */
-    out->battery_percent = (int8_t)d[1];
-    out->power_state = (d[3] == 1u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
-    out->valid = 1;
-    return 1;
+    if (n < 7u) return 0;
+    /* Legacy keyboard report (d[4]==1, d[6]==1: d[1]=pct, d[3]=charging) */
+    if (d[4] == 0x01u && d[6] == 0x01u) {
+        if (d[1] > 100u || d[3] > 1u) return 0;
+        if (d[1] == 0u && d[3] == 0u) return 0; /* uninitialized dongle SRAM */
+        out->battery_percent = (int8_t)d[1];
+        out->power_state = (d[3] == 1u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+        out->valid = 1;
+        return 1;
+    }
+    /* RongYuan 2.4G dongle F7 status (d[0]=canRead, d[5]=canSend, d[6]=1 kb / 2 mouse / 3 both) */
+    if (d[0] == 0x01u && d[5] == 0x01u) {
+        if (d[6] == 0x02u || (d[6] == 0x03u && d[4] == 0u && d[2] >= 1u && d[2] <= 100u)) {
+            out->kind = OCTANS_DEV_MOUSE;
+            if (d[4] != 0u) {
+                out->asleep = 1;
+                out->power_state = OCTANS_PWR_SLEEPING;
+                return 1;
+            }
+            if (d[2] == 0u || d[2] > 100u) return 0;
+            out->battery_percent = (int8_t)d[2];
+            out->power_state = OCTANS_PWR_DISCHARGING;
+            out->valid = 1;
+            return 1;
+        }
+        if (d[6] == 0x01u || d[6] == 0x03u) {
+            out->kind = OCTANS_DEV_KEYBOARD;
+            if (d[3] != 0u) {
+                out->asleep = 1;
+                out->power_state = OCTANS_PWR_SLEEPING;
+                return 1;
+            }
+            if (d[1] == 0u || d[1] > 100u) return 0;
+            out->battery_percent = (int8_t)d[1];
+            out->power_state = OCTANS_PWR_DISCHARGING;
+            out->valid = 1;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int octans_proto_parse_machenike_iton(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
@@ -3123,6 +3177,75 @@ int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_prot
     return 0;
 }
 
+int octans_proto_parse_valkyrie_par(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 7u) return 0;
+    if (buf[0] != 0x03u || buf[2] != 0x00u || buf[4] != 0x02u) return 0;
+    uint8_t raw = buf[6];
+    uint8_t lvl = (uint8_t)(raw & 0x7Fu);
+    if (lvl == 0u || lvl > 100u) return 0;
+    out->battery_percent = (int8_t)lvl;
+    out->power_state = (raw & 0x80u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+void octans_proto_build_eweadn_freq(int scheme_c, uint8_t out65[65]) {
+    if (!out65) return;
+    memset(out65, 0, 65u);
+    out65[0] = 0x00u;
+    out65[1] = scheme_c ? 0xF0u : 0x55u;
+    out65[2] = 0x30u;
+    out65[3] = scheme_c ? 0xA5u : 0x01u;
+    out65[4] = 0x0Bu;
+    out65[5] = 0x2Eu;
+    out65[6] = 0x01u;
+    out65[7] = 0x01u;
+    out65[8] = 0x01u;
+}
+
+int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 9u) return 0;
+    const uint8_t *p = buf;
+    size_t n = len;
+    if (buf[0] == 0x00u && len >= 10u &&
+        (buf[1] == 0xAAu || buf[1] == 0xF0u || buf[1] == 0x30u)) {
+        p = buf + 1;
+        n = len - 1u;
+    }
+    uint8_t lvl = 0u, chg = 0u;
+    if (n >= 10u && (p[0] == 0xAAu || p[0] == 0xF0u) && p[1] == 0x30u) {
+        lvl = p[8];
+        chg = p[9];
+    } else if (n >= 9u && p[0] == 0x30u) {
+        lvl = p[7];
+        chg = p[8];
+    } else {
+        return 0;
+    }
+    if (lvl == 0u || lvl > 100u || chg > 2u) return 0;
+    out->battery_percent = (int8_t)lvl;
+    out->power_state = (chg != 0u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 6u || buf[0] != 0x04u) return 0;
+    if (buf[1] == 0u) {
+        out->asleep = 1;
+        out->power_state = OCTANS_PWR_SLEEPING;
+        return 1;
+    }
+    uint8_t lvl = buf[4];
+    uint8_t st = buf[5];
+    if (lvl == 0u || lvl > 100u || st > 2u) return 0;
+    out->battery_percent = (int8_t)lvl;
+    out->power_state = (st == 1u) ? OCTANS_PWR_CHARGING
+                     : ((st == 2u) ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
+    out->valid = 1;
+    return 1;
+}
+
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
                              octans_proto_variant_t var,
@@ -3413,6 +3536,15 @@ int octans_proto_parse_indep(const uint8_t *buf,
         out->valid = 1;
         return 1;
 
+    case VAR_INDEP_VALKYRIE_PAR:
+        return octans_proto_parse_valkyrie_par(buf, len, out);
+
+    case VAR_INDEP_EWEADN_FREQ:
+        return octans_proto_parse_eweadn_freq(buf, len, out);
+
+    case VAR_INDEP_EWEADN_YDX:
+        return octans_proto_parse_eweadn_ydx(buf, len, out);
+
     default:
         return 0;
     }
@@ -3442,6 +3574,17 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
     return 1;
 }
 
+static void copy_ascii_to_wide(wchar_t *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0) return;
+    if (!src) { dst[0] = L'\0'; return; }
+    size_t i = 0;
+    while (i + 1u < cap && src[i] != '\0') {
+        dst[i] = (wchar_t)(unsigned char)src[i];
+        ++i;
+    }
+    dst[i] = L'\0';
+}
+
 static void init_reading_from_entry(const proto_entry_t *e,
                                     const octans_hid_info_t *info,
                                     octans_proto_reading_t *r) {
@@ -3451,11 +3594,9 @@ static void init_reading_from_entry(const proto_entry_t *e,
     r->kind = e->kind;
     r->conn = (e->flags & PROTO_F_WIRED) ? OCTANS_CONN_WIRED
             : (info->is_bluetooth ? OCTANS_CONN_BLUETOOTH : e->conn);
-    wcsncpy(r->brand, e->brand, 31);
-    r->brand[31] = L'\0';
+    copy_ascii_to_wide(r->brand, 32, e->brand);
     if (e->variant == VAR_ROG_OMNI_RX || e->variant == VAR_ROG_OMNI_KB) {
-        wcsncpy(r->name, e->name, 63);
-        r->name[63] = L'\0';
+        copy_ascii_to_wide(r->name, 64, e->name);
         snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s:%s",
                  info->vid, info->group_key, (e->variant == VAR_ROG_OMNI_KB) ? "kb" : "ms");
     } else {
@@ -3463,8 +3604,7 @@ static void init_reading_from_entry(const proto_entry_t *e,
             wcsncpy(r->name, info->product, 63);
             r->name[63] = L'\0';
         } else {
-            wcsncpy(r->name, e->name, 63);
-            r->name[63] = L'\0';
+            copy_ascii_to_wide(r->name, 64, e->name);
         }
         snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s", info->vid, info->group_key);
     }
@@ -3755,7 +3895,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
     octans_hid_dev_t dev;
     int need_read = (e->tx != TX_FEATURE) || (e->variant == VAR_COMPX_B_FEATURE) ||
                     (e->variant == VAR_KB_KEYCHRON) || (e->variant == VAR_INDEP_ALIENWARE) ||
-                    (e->variant == VAR_INDEP_LENOVO_VOIP);
+                    (e->variant == VAR_INDEP_LENOVO_VOIP) || (e->variant == VAR_INDEP_EWEADN_YDX);
     int need_write = (e->tx != TX_FEATURE);
     if (octans_hid_open(info->path, 1, need_read, &dev) < 0 || (need_write && !dev.can_write)) {
         octans_hid_close(&dev);
@@ -4268,7 +4408,14 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             for (int ci = 0; ci < 2 && !ok; ++ci) {
                 octans_proto_build_eweadn(cmds[ci], req);
                 const uint8_t *sptr = (olen == 32u) ? (req + 1) : req;
-                ok = send_and_read_loop(&dev, 0, sptr, olen, 4, 140u, wrap_parse_eweadn, NULL, out);
+                if (octans_hid_write_output_intr(&dev, sptr, olen) == 0 ||
+                    octans_hid_write_output(&dev, sptr, olen) == 0) {
+                    for (int a = 0; a < 5; ++a) {
+                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 160u);
+                        if (n <= 0) break;
+                        if (wrap_parse_eweadn(resp, (size_t)n, NULL, out)) { ok = 1; break; }
+                    }
+                }
             }
         } else if (e->variant == VAR_AJAZZ_0X10 && dev.output_len >= 33) {
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 33u;
@@ -5668,6 +5815,48 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                         ok = 1;
                         break;
                     }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_VALKYRIE_PAR && dev.feature_len >= 64u) {
+            size_t flen = (dev.feature_len <= 65u) ? dev.feature_len : 65u;
+            octans_proto_build_mchose_g7max(0x03u, req);
+            if (octans_hid_set_feature(&dev, req, flen) == 0) {
+                for (int t = 0; t < 3; ++t) {
+                    Sleep(t == 0 ? 30u : 20u);
+                    int n = octans_hid_get_feature(&dev, 0x03u, resp, flen);
+                    if (n >= 7 && octans_proto_parse_valkyrie_par(resp, (size_t)n, out)) {
+                        ok = 1;
+                        break;
+                    }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_EWEADN_FREQ && dev.output_len >= 64u && dev.can_read) {
+            size_t olen = (dev.output_len >= 65u) ? 65u : 64u;
+            for (int sc = 0; sc < 2 && !ok; ++sc) {
+                octans_proto_build_eweadn_freq(sc, req);
+                const uint8_t *sptr = (olen == 64u) ? (req + 1) : req;
+                if (octans_hid_write_output_intr(&dev, sptr, olen) == 0 ||
+                    octans_hid_write_output(&dev, sptr, olen) == 0) {
+                    for (int t = 0; t < 5; ++t) {
+                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 180u);
+                        if (n <= 0) break;
+                        if (octans_proto_parse_eweadn_freq(resp, (size_t)n, out)) {
+                            ok = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_EWEADN_YDX && dev.feature_len >= 2u &&
+                   dev.input_len >= 6u && dev.can_read) {
+            size_t flen = (dev.feature_len <= sizeof(resp)) ? dev.feature_len : 64u;
+            (void)octans_hid_get_feature(&dev, 0x05u, resp, flen);
+            for (int t = 0; t < 6; ++t) {
+                int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
+                if (n <= 0) break;
+                if (octans_proto_parse_eweadn_ydx(resp, (size_t)n, out)) {
+                    ok = 1;
+                    break;
                 }
             }
         }

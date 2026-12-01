@@ -185,6 +185,10 @@ int octans_proto_parse_crociris_x7(const uint8_t *buf, size_t len, octans_proto_
 int octans_proto_parse_darkrim_shadow(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_ikf_battery(uint8_t out64[64]);
 int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_valkyrie_par(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_eweadn_freq(int scheme_c, uint8_t out65[65]);
+int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,

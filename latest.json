@@ -1,9 +1,9 @@
 {
-  "version": "1.2.12",
-  "notes": "v1.2.12：修复经典蓝牙耳机 HFP 服务节点（&<MAC>_C00000000，如 OPPO Enco X3 等）因 MAC 未提取导致在线耳机被误过滤的问题；新增 iKF 自研 2.4G 耳机全系（0x38B1 LinkCodec 协议：V11 Pro / V11 Pro+ / King G / A30 幻影 / 影刺 Pro 等）、珂芝 KZZI（320F EVision / 3554:FA09 / 372E Bytech）与贱驴 JamesDonkey（34B7 / 362D / 3434:D031 Launcher 无线系列）支持。",
-  "sha256": "242ABCE10DAD24E0045C9966083E83253EFF1870391569147C7782B2CB217DC9",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.12/Octans-Setup-v1.2.12.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.12/Octans-Setup-v1.2.12.exe",
+  "version": "1.2.13",
+  "notes": "v1.2.13：新增瓦尔基里 VALKYRIE 鼠标全系三平台支持（PAR2862 VK M3 Pro / M3 / M1 Pro / M2 / M2 Pro / M5 Pro，VK M3 Lite / 单色版 248A/249A，以及 VK M3 Basic / M5 / M7 Pro / M4 / M1 容圆 0xF7 鼠标与键盘）；新增前行者 EWEADN X23 Pro 全系双方案支持（富芮坤 A8A4/A8A5:2255 与远大芯 04F3:026E/026F）；修复雷柏 VT9 Pro V2（24AE:14A9）及 0xFF00:0x000E 优先零写入直读；协议表字符串 ASCII 化瘦身，主程序体积回落至 395 KB。",
+  "sha256": "4E4A4C57192FC86D659B92AF1700C7BF77EC541BEAC26411D4B389BE696D8409",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.13/Octans-Setup-v1.2.13.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.13/Octans-Setup-v1.2.13.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

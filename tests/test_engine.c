@@ -2908,6 +2908,95 @@ static void test_v1212_bt_hfp_ikf_kzzi_jd(void) {
     ASSERT_EQ_INT(OCTANS_DEV_HEADSET,  octans_bt_infer_kind(L"iKF-King Pro", 0u, 0, 0));
 }
 
+static void test_v1213_valkyrie_eweadn_rapoo(void) {
+    octans_proto_reading_t r;
+
+    /* 1. Rapoo VT9 Pro V2 (24AE:14A9) & generic 0xFF00:0x000E prioritize zero-write Report 0x07 */
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x14A9u, 0xFF00u, 0x000Eu, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1211u, 0xFF00u, 0x000Eu, 2));
+
+    /* 2. Valkyrie PAR2862 (VK M3 Pro / M3 / M1 Pro / M2 / M2 Pro / M5 Pro on 374A 0xFF00:0x0001) */
+    ASSERT_EQ_INT((int)VAR_INDEP_VALKYRIE_PAR, first_matching_variant(0x374Au, 0xA316u, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_VALKYRIE_PAR, first_matching_variant(0x374Au, 0xA315u, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_VALKYRIE_PAR, first_matching_variant(0x374Au, 0xA308u, 0xFF00u, 0x0001u, 1));
+    uint8_t par_rep[65] = {0x03, 0x00, 0x00, 0x00, 0x02, 0x4F, (uint8_t)(0x80u | 85u)};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_valkyrie_par(par_rep, sizeof(par_rep), &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    par_rep[6] = 64u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(par_rep, sizeof(par_rep), VAR_INDEP_VALKYRIE_PAR, &r));
+    ASSERT_EQ_INT(64, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    par_rep[2] = 0x01u; /* non-zero status -> reject */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_valkyrie_par(par_rep, sizeof(par_rep), &r));
+
+    /* 3. Valkyrie VK M3 Lite / M3 single-color (248A:5C2F/5C2E/5E2E, 0x10 + 0xC0 notify) */
+    ASSERT_EQ_INT((int)VAR_EWEADN_0X30, first_matching_variant(0x248Au, 0x5C2Fu, 0xFF01u, 0x0010u, 2));
+    ASSERT_EQ_INT((int)VAR_EWEADN_0X30, first_matching_variant(0x248Au, 0x5C2Fu, 0x0001u, 0x0000u, 2));
+    ASSERT_EQ_INT((int)VAR_EWEADN_0X30, first_matching_variant(0x248Au, 0x5C2Eu, 0xFF01u, 0x0010u, 2));
+    uint8_t m3l_c0[33] = {0x00, 0xC0, 0x01, 77u, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn(m3l_c0, sizeof(m3l_c0), &r, NULL));
+    ASSERT_EQ_INT(77, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t m3l_off[33] = {0x00, 0x10, 0x00, 0,0,0,0,0,0,0,0,0,0, 0, 50, 0}; /* d[14]=0 offline */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn(m3l_off, sizeof(m3l_off), &r, NULL));
+    ASSERT_EQ_INT(1, r.asleep);
+
+    /* 4. Valkyrie RongYuan 0xF7 (VK M3 Basic 374A:0331, M5/M7 Pro 374A:A328, M1 3151:4026) */
+    ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant(0x374Au, 0x0331u, 0xFFFFu, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant(0x374Au, 0xA328u, 0xFFFFu, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant(0x3151u, 0x4026u, 0xFFFFu, 0x0002u, 2));
+    uint8_t ry_ms[65] = {0x00, 0x01, 0, 73u, 1, 0, 0x01, 0x02}; /* mouse online d[4]=0, bat d[2]=73 */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rongyuan_f7(ry_ms, sizeof(ry_ms), &r));
+    ASSERT_EQ_INT(73, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE, r.kind);
+    ry_ms[5] = 1; /* d[4]=1 -> mouse sleeping */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rongyuan_f7(ry_ms, sizeof(ry_ms), &r));
+    ASSERT_EQ_INT(1, r.asleep);
+
+    /* 5. EWEADN X23 Pro freq (A8A5/A8A4:2255) Scheme A & Scheme C */
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0xA8A5u, 0x2255u, 0xFF01u, 0x0010u, 2));
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0xA8A4u, 0x2255u, 0xFF01u, 0x0010u, 2));
+    uint8_t fq_req[65];
+    octans_proto_build_eweadn_freq(0, fq_req);
+    ASSERT_EQ_INT(0x55, fq_req[1]);
+    ASSERT_EQ_INT(0x30, fq_req[2]);
+    ASSERT_EQ_INT(0x01, fq_req[3]);
+    octans_proto_build_eweadn_freq(1, fq_req);
+    ASSERT_EQ_INT(0xF0, fq_req[1]);
+    ASSERT_EQ_INT(0xA5, fq_req[3]);
+    uint8_t fq_a[65] = {0x00, 0xAA, 0x30, 0x01, 0x0B, 0x2E, 0x01, 0x01, 0x01, 88u, 1u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_a, sizeof(fq_a), &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t fq_c[65] = {0x00, 0x30, 0xA5, 0x0B, 0x2E, 0x01, 0x01, 0x01, 72u, 0u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_c, sizeof(fq_c), &r));
+    ASSERT_EQ_INT(72, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* 6. EWEADN X23 Pro yuandaxin (04F3:026F / 026E) Input Report 0x04 */
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant(0x04F3u, 0x026Fu, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant(0x04F3u, 0x026Eu, 0xFF00u, 0x0001u, 1));
+    uint8_t ydx_ok[16] = {0x04, 1u, 2u, 4u, 91u, 1u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_ok, sizeof(ydx_ok), &r));
+    ASSERT_EQ_INT(91, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t ydx_off[16] = {0x04, 0u, 2u, 4u, 91u, 0u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_off, sizeof(ydx_off), &r));
+    ASSERT_EQ_INT(1, r.asleep);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2933,6 +3022,7 @@ int main(void) {
     test_v1210_bt_live_and_kind();
     test_v1211_rog_omni_and_harpe_ace_mini();
     test_v1212_bt_hfp_ikf_kzzi_jd();
+    test_v1213_valkyrie_eweadn_rapoo();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

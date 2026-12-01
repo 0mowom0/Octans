@@ -554,8 +554,6 @@ int octans_user_rule_query_iface(const octans_user_rule_t *r,
         pe.interface_num = (int16_t)info->interface_num;
         pe.kind = r->kind;
         pe.conn = r->conn;
-        if (r->brand[0]) pe.brand = r->brand;
-        if (r->name[0]) pe.name = r->name;
         int res = octans_proto_query_iface(&pe, info, listen_ms, 0, out);
         if (res) {
             if (r->name[0]) {
