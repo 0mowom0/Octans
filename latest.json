@@ -1,9 +1,9 @@
 {
-  "version": "1.2.17",
-  "notes": "v1.2.17：全新升级扫描动画——每次扫描随机呈现「南天极扇扫雷达 + 信号星点回波」或「星座引力连线 + 节点捕获」两种星光动效；优化扫描中与扫描完成提示文字垂直间距避免与动效元素重叠；统一初始/空状态面板宽度与单设备宽度一致（260 dp），消除扫描到展示单设备时的宽度跳变。",
-  "sha256": "480F60F7FD4BB3626DA83E10AEC92C561FF81FDFC369E25929E46BBB2D7D3054",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe",
+  "version": "1.2.18",
+  "notes": "v1.2.18：依据官方 RapooGameDev.exe 反汇编实证修复雷柏 VT9 Pro 4K（V2M 接收器 VID_24AE&PID_1601）及全系 V2M 4K（0x16xx）/ 0x12xx 无线接收器电量无法识别问题（补齐无线目标字节 0xA5、对齐 HID 报文字节长度并显式登记 VT9 Pro 4K / 1K 型号）；单元测试增至 1315 项并 100% 通过。",
+  "sha256": "D46E54274B22B142368A71CCAD61A8A466C9637BAE8C3C87D5F4C3A60D718EEE",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

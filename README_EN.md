@@ -17,15 +17,15 @@
   ·
   <b>English</b>
   ·
-  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe"><b>Download (v1.2.17)</b></a>
+  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe"><b>Download (v1.2.18)</b></a>
   ·
-  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe">CN Mirror</a>
+  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe">CN Mirror</a>
   ·
   <a href="#supported-brands--devices">Supported Devices</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe"><img alt="Download v1.2.17" src="https://img.shields.io/badge/download-v1.2.17-E05D44"></a>
+  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe"><img alt="Download v1.2.18" src="https://img.shields.io/badge/download-v1.2.18-E05D44"></a>
   <a href="https://github.com/s0ng1v/Octans/releases"><img alt="Total Downloads" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-en.json"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-007EC6"></a>
   <img alt="Platform Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-007EC6">
@@ -53,12 +53,12 @@
 
 ## Download & Install
 
-Download the installer **`Octans-Setup-v1.2.17.exe`** and double-click to install (supports silent startup at login and standard Windows uninstallation):
+Download the installer **`Octans-Setup-v1.2.18.exe`** and double-click to install (supports silent startup at login and standard Windows uninstallation):
 
 | Channel | Description | Link |
 |---|---|---|
-| **GitHub Releases (Recommended)** | Official global releases & version archive | [Download Octans-Setup-v1.2.17.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe) · [Releases Page](https://github.com/s0ng1v/Octans/releases/latest) |
-| **CN Mirror (AtomGit)** | High-speed direct download in Mainland China without login | [Download Octans-Setup-v1.2.17.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.17/Octans-Setup-v1.2.17.exe) · [All Releases](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
+| **GitHub Releases (Recommended)** | Official global releases & version archive | [Download Octans-Setup-v1.2.18.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe) · [Releases Page](https://github.com/s0ng1v/Octans/releases/latest) |
+| **CN Mirror (AtomGit)** | High-speed direct download in Mainland China without login | [Download Octans-Setup-v1.2.18.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe) · [All Releases](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
 
 > **Tips**:
 > 1. If Windows hides the newly installed tray icon inside the `^` overflow menu, drag it out to the taskbar once to keep it permanently visible.
@@ -113,7 +113,7 @@ cli/        Standalone headless CLI tool (list --json, test-rule, probe --dump)
 include/    Stable C ABI headers and version definitions
 assets/     Octans brand visual assets and multi-DPI icons
 installer/  Inno Setup script and one-click packaging script
-tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1303 assertions)
+tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1315 assertions)
 ```
 
 ### Build from Source
@@ -121,10 +121,10 @@ tests/      Unit tests covering protocol parsing, table lookup, deduplication & 
 Requires Windows 10/11 and the LLVM-MinGW (UCRT) toolchain (plus Inno Setup 6 for packaging):
 
 ```powershell
-# Build CLI, run all 1303 unit tests, and build build\Octans.exe
+# Build CLI, run all 1315 unit tests, and build build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.17.exe)
+# Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.18.exe)
 powershell -ExecutionPolicy Bypass -File .\installer\package.ps1
 
 # Build and launch the hardware-free UI preview demo

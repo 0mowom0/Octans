@@ -3352,6 +3352,37 @@ static void test_v1216_ps4_ps5_and_eweadn_x23(void) {
     ASSERT_EQ_INT(OCTANS_CONN_BLUETOOTH, r.conn);
 }
 
+static void test_v1218_rapoo_v2m_4k(void) {
+    /* RapooGameDev.exe verified: V2M 4K (0x16xx) & 1K wireless (0x12xx/0x18xx) use byte1=0xA5,
+     * MT760 NL (0x186A) uses 0xF7, wired mice (0x40xx/0x41xx/0x44xx/0x45xx) use 0xFF. */
+    ASSERT_EQ_INT(0xA5, octans_proto_rapoo_gen1_target(0x1601u)); /* VT9 Pro 4K (V2M) */
+    ASSERT_EQ_INT(0xA5, octans_proto_rapoo_gen1_target(0x1610u)); /* VT9 4K (V2M) */
+    ASSERT_EQ_INT(0xA5, octans_proto_rapoo_gen1_target(0x1616u)); /* VT9 Pro Mini 4K */
+    ASSERT_EQ_INT(0xA5, octans_proto_rapoo_gen1_target(0x185Au)); /* VT9 Pro 1K */
+    ASSERT_EQ_INT(0xA5, octans_proto_rapoo_gen1_target(0x1200u)); /* VT9 Air */
+    ASSERT_EQ_INT(0xF7, octans_proto_rapoo_gen1_target(0x186Au)); /* MT760 NL */
+    ASSERT_EQ_INT(0xFF, octans_proto_rapoo_gen1_target(0x418Au)); /* VT9 Pro Wired */
+    ASSERT_EQ_INT(0xFF, octans_proto_rapoo_gen1_target(0x4400u)); /* VT9 Air Wired */
+    ASSERT_EQ_INT(0xFF, octans_proto_rapoo_gen1_target(0x4510u)); /* MT760 NL Wired */
+
+    /* Exact protocol table match for VT9 Pro 4K (24AE:1601) & 1K (24AE:185A) on UP=0xFF00:0x000E */
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x1601u, 0xFF00u, 0x000Eu, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x185Au, 0xFF00u, 0x000Eu, 1));
+    /* Other V2M 4K PIDs (e.g. 0x1610 VT9 4K) match the 0xFFFF Gen-1 0x000E fallback */
+    int found_4k_fallback = 0;
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x24AEu; info.pid = 0x1610u; info.usage_page = 0xFF00u; info.usage = 0x000Eu; info.interface_num = 1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info) &&
+            g_protocols[i].variant == VAR_RAPOO_GEN1_BA) {
+            found_4k_fallback = 1;
+            break;
+        }
+    }
+    ASSERT_EQ_INT(1, found_4k_fallback);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3381,6 +3412,7 @@ int main(void) {
     test_v1214_rapoo_gen1_ba_and_vgn_n75();
     test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k();
     test_v1216_ps4_ps5_and_eweadn_x23();
+    test_v1218_rapoo_v2m_4k();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

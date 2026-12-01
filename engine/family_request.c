@@ -919,6 +919,15 @@ void octans_proto_build_rapoo_vision(uint8_t out64[64]) {
     f[1] = (uint8_t)((sum >> 8) & 0xFFu);
 }
 
+uint8_t octans_proto_rapoo_gen1_target(uint16_t pid) {
+    uint16_t hi = (uint16_t)(pid & 0xFF00u);
+    if (pid == 0x186Au) return 0xF7u; /* MT760 NL wireless (RapooDevice.dll BaseProtocol::init) */
+    if (hi == 0x1200u || hi == 0x1600u || hi == 0x1800u) {
+        return 0xA5u; /* VT/MT 1K (0x12xx/0x18xx) & V2M 4K (0x16xx) receivers (RapooGameDev.exe) */
+    }
+    return 0xFFu; /* Wired USB mice (0x40xx/0x41xx/0x44xx/0x45xx) */
+}
+
 void octans_proto_build_rapoo_gen1_ba(uint8_t out33[33]) {
     memset(out33, 0, 33u);
     out33[0] = 0xBAu;
@@ -4587,19 +4596,14 @@ static int run_feature_or_output_live(const proto_entry_t *e,
         }
     } else if (e->family == FAM_RAPOO_PUSH) {
         if (e->variant == VAR_RAPOO_GEN1_BA && dev.output_len + 1u >= 33u) {
-            /* HID caps report lengths exclude the Report ID byte: a 33-byte 0xBA report shows as
-             * output_len=32 / input_len=32 (verified on a wired VT9 Air 24AE:4400). */
-            size_t olen = (dev.output_len + 1u <= sizeof(req)) ? dev.output_len + 1u : 33u;
-            size_t glen = (dev.input_len > 0u && dev.input_len + 1u <= sizeof(resp)) ? dev.input_len + 1u : 33u;
+            size_t olen = (dev.output_len >= 33u && dev.output_len <= sizeof(req)) ? dev.output_len : 33u;
+            size_t glen = (dev.input_len >= 33u && dev.input_len <= sizeof(resp)) ? dev.input_len : 33u;
             memset(req, 0, olen);
             octans_proto_build_rapoo_gen1_ba(req);
-            if (info->pid == 0x186Au) {
-                req[1] = 0xF7u; /* MT760 NL wireless (RapooDevice.dll BaseProtocol::init) */
-            } else if ((info->pid & 0xFF00u) == 0x1800u) {
-                req[1] = 0xA5u; /* MT760/MT560/MT750/VT7ULTRA NL wireless */
-            }
-            if (hid_write_intr_or_out(&dev, req, olen) == 0) {
-                Sleep(60);
+            req[1] = octans_proto_rapoo_gen1_target(info->pid);
+            for (int attempt = 0; attempt < 2 && !ok; ++attempt) {
+                if (hid_write_intr_or_out(&dev, req, olen) != 0) break;
+                Sleep(50);
                 for (int r = 0; r < 4 && !ok; ++r) {
                     int n = octans_hid_get_input_report(&dev, 0xBAu, resp, glen);
                     if (n >= 3 && octans_proto_parse_rapoo(resp, (size_t)n, var, out)) {
@@ -4617,7 +4621,10 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                     Sleep(50);
                 }
-                if (ok && ((info->pid & 0xFF00u) == 0x4400u || (info->pid & 0xFF00u) == 0x4500u)) {
+            }
+            if (ok) {
+                uint16_t hi = (uint16_t)(info->pid & 0xFF00u);
+                if (hi == 0x4000u || hi == 0x4100u || hi == 0x4400u || hi == 0x4500u) {
                     out->conn = OCTANS_CONN_WIRED;
                 }
             }
