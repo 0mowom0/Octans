@@ -229,6 +229,19 @@ int octans_proto_query_iface(const proto_entry_t *e,
                              int debug_log,
                              octans_proto_reading_t *out);
 
+/**
+ * Same as octans_proto_query_iface(), but lets cross-collection protocols (e.g. the EWEADN X23 Pro
+ * receiver, whose trigger and reply live on different HID collections) locate their sibling interface
+ * in the current enumeration snapshot instead of re-enumerating.
+ */
+int octans_proto_query_iface_ex(const proto_entry_t *e,
+                                const octans_hid_info_t *info,
+                                const octans_hid_info_t *ifaces,
+                                size_t iface_count,
+                                uint32_t listen_ms,
+                                int debug_log,
+                                octans_proto_reading_t *out);
+
 #ifdef __cplusplus
 }
 #endif
