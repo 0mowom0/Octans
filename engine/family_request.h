@@ -68,6 +68,7 @@ int octans_proto_parse_hyperx(const uint8_t *buf,
                               octans_proto_reading_t *out);
 
 void octans_proto_build_rapoo_vision(uint8_t out64[64]);
+void octans_proto_build_rapoo_gen1_ba(uint8_t out33[33]);
 int octans_proto_parse_rapoo(const uint8_t *buf,
                              size_t len,
                              octans_proto_variant_t var,

@@ -558,7 +558,7 @@ typedef struct bt_pnp_group {
     char mac[16];
     wchar_t root_name[64];
     wchar_t batt_name[64];
-    wchar_t batt_inst_id[128];
+    wchar_t batt_inst_id[256];
     int has_battery;
     int battery_val;
     int has_pnp_conn;
@@ -653,9 +653,9 @@ size_t octans_bt_enumerate(octans_bt_battery_t *out, size_t max_count) {
             if (!SetupDiEnumDeviceInfo(hdev, idx, &info)) break;
             ++idx;
 
-            wchar_t inst_id[128];
+            wchar_t inst_id[256];
             inst_id[0] = L'\0';
-            if (!SetupDiGetDeviceInstanceIdW(hdev, &info, inst_id, 128, NULL)) continue;
+            if (!SetupDiGetDeviceInstanceIdW(hdev, &info, inst_id, 256, NULL)) continue;
             if (!contains_nocase(inst_id, L"BTH")) continue;
 
             char mac[16];
@@ -732,8 +732,8 @@ size_t octans_bt_enumerate(octans_bt_battery_t *out, size_t max_count) {
                 if (!g->has_battery || (bat_val > 0 && g->battery_val <= 0)) {
                     g->has_battery = 1;
                     g->battery_val = (int)bat_val;
-                    wcsncpy(g->batt_inst_id, inst_id, 127);
-                    g->batt_inst_id[127] = L'\0';
+                    wcsncpy(g->batt_inst_id, inst_id, 255);
+                    g->batt_inst_id[255] = L'\0';
                     clean_bt_name(bname);
                     if (bname[0]) {
                         wcsncpy(g->batt_name, bname, 63);

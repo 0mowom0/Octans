@@ -2997,6 +2997,97 @@ static void test_v1213_valkyrie_eweadn_rapoo(void) {
     ASSERT_EQ_INT(1, r.asleep);
 }
 
+static void test_v1214_rapoo_gen1_ba_and_vgn_n75(void) {
+    octans_proto_reading_t r;
+
+    /* 1. Rapoo Gen-1 VT9 Air (0x1200 / 0x4400) exact match & wildcard fallback */
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x1200u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x4400u, 0xFF00u, 0x0002u, 1));
+    /* Gen-2 mice still hit zero-write VAR_RAPOO_MOUSE_R7 first */
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1410u, 0xFF00u, 0x0002u, 1));
+    /* Wildcard Gen-1 (e.g. VT9 Pro 0x1205/0x4405) falls through R7 to VAR_RAPOO_GEN1_BA */
+    int found_gen1_fallback = 0;
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x24AEu; info.pid = 0x4405u; info.usage_page = 0xFF00u; info.usage = 0x0002u; info.interface_num = 1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info) &&
+            g_protocols[i].variant == VAR_RAPOO_GEN1_BA) {
+            found_gen1_fallback = 1;
+            break;
+        }
+    }
+    ASSERT_EQ_INT(1, found_gen1_fallback);
+
+    /* Rapoo Gen-1 0xBA packet builder & parser */
+    uint8_t ba_req[33];
+    octans_proto_build_rapoo_gen1_ba(ba_req);
+    ASSERT_EQ_INT(0xBA, ba_req[0]);
+    ASSERT_EQ_INT(0xFF, ba_req[1]);
+    ASSERT_EQ_INT(0xAA, ba_req[2]);
+    ASSERT_EQ_INT(0x00, ba_req[3]);
+
+    uint8_t ba_raw_dis[32] = {0x01, 0x01, 78u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(ba_raw_dis, sizeof(ba_raw_dis), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(78, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    uint8_t ba_raw_chg[32] = {0x01, 0x02, 100u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(ba_raw_chg, sizeof(ba_raw_chg), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    uint8_t ba_rid_chg[33] = {0xBA, 0x01, 0x02, 85u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(ba_rid_chg, sizeof(ba_rid_chg), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    uint8_t ba_busy[33] = {0xBA, 0x00, 0x01, 50u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_rapoo(ba_busy, sizeof(ba_busy), VAR_RAPOO_GEN1_BA, &r));
+
+    uint8_t ba_err[33] = {0xBA, 0x02, 0x01, 50u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_rapoo(ba_err, sizeof(ba_err), VAR_RAPOO_GEN1_BA, &r));
+
+    uint8_t ba_bad_st[33] = {0xBA, 0x01, 0x00, 50u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_rapoo(ba_bad_st, sizeof(ba_bad_st), VAR_RAPOO_GEN1_BA, &r));
+
+    /* 2. VGN N75 Pro 2.4G (320F:5088 weisheng) reply parsing with req_id=0 and len=6 */
+    uint8_t vgn_n75_rep[33] = {0x04, 0x00, 0x00, 0x1A, 0x06, 0x00, 0x00, 0x00, 82u, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_keyboard(vgn_n75_rep, sizeof(vgn_n75_rep), VAR_KB_ATK_EVISION, 0u, &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* 3. VGN N75 V2 / V108 2.4G (391D:2A01/2A02 on FF02:0002) & Wired (391D:FFFF on FF02:0000) */
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant(0x391Du, 0x2A01u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant(0x391Du, 0x2A02u, 0xFF02u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant(0x391Du, 0x2003u, 0xFF02u, 0x0001u, 1));
+    /* Ensure 2.4G dongle selects TX_OUTPUT_INTR 20B (not wired TX_FEATURE 520B) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x391Du; info.pid = 0x2A01u; info.usage_page = 0xFF02u; info.usage = 0x0002u; info.interface_num = 1;
+    int first_tx = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            first_tx = (int)g_protocols[i].tx;
+            break;
+        }
+    }
+    ASSERT_EQ_INT((int)TX_OUTPUT_INTR, first_tx);
+
+    /* 4. Bluetooth HFP service node with long >128-char instance ID */
+    char mac[16];
+    ASSERT_EQ_INT(1, octans_bt_extract_mac(
+        L"BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}_VID&00010094_PID&0004_REV&0001_EXTRA\\7&12345678&0&407218CD9C16_C00000000",
+        mac));
+    ASSERT_EQ_INT(0, strcmp("407218cd9c16", mac));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3023,6 +3114,7 @@ int main(void) {
     test_v1211_rog_omni_and_harpe_ace_mini();
     test_v1212_bt_hfp_ikf_kzzi_jd();
     test_v1213_valkyrie_eweadn_rapoo();
+    test_v1214_rapoo_gen1_ba_and_vgn_n75();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
