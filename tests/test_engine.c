@@ -3047,7 +3047,9 @@ static void test_v1214_rapoo_gen1_ba_and_vgn_n75(void) {
 
     /* 1. Rapoo Gen-1 VT9 Air (0x1200 / 0x4400) exact match & wildcard fallback */
     ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x1200u, 0xFF00u, 0x0002u, 1));
-    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x4400u, 0xFF00u, 0x0002u, 1));
+    /* Wired 0x4400: verified on hardware that Report 0xBA lives on the 0x000E collection
+     * (IN=OUT=32), while its 0x0002 sibling only carries 7B/10B 0xBB/0xBC reports. */
+    ASSERT_EQ_INT((int)VAR_RAPOO_GEN1_BA, first_matching_variant(0x24AEu, 0x4400u, 0xFF00u, 0x000Eu, 1));
     /* Gen-2 mice still hit zero-write VAR_RAPOO_MOUSE_R7 first */
     ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1410u, 0xFF00u, 0x0002u, 1));
     /* Wildcard Gen-1 (e.g. VT9 Pro 0x1205/0x4405) falls through R7 to VAR_RAPOO_GEN1_BA */
@@ -3088,6 +3090,13 @@ static void test_v1214_rapoo_gen1_ba_and_vgn_n75(void) {
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_rapoo(ba_rid_chg, sizeof(ba_rid_chg), VAR_RAPOO_GEN1_BA, &r));
     ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* Real wired 24AE:4400 reply (GetInputReport 0xBA, no report-id prefix): charging, pct=0x7F -> clamped to 100 */
+    uint8_t ba_real[32] = {0x01, 0x02, 0x7F};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rapoo(ba_real, sizeof(ba_real), VAR_RAPOO_GEN1_BA, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
 
     uint8_t ba_busy[33] = {0xBA, 0x00, 0x01, 50u};

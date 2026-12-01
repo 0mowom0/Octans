@@ -113,7 +113,7 @@ cli/        Standalone headless CLI tool (list --json, test-rule, probe --dump)
 include/    Stable C ABI headers and version definitions
 assets/     Octans brand visual assets and multi-DPI icons
 installer/  Inno Setup script and one-click packaging script
-tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1207 assertions)
+tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1210 assertions)
 ```
 
 ### Build from Source
@@ -121,7 +121,7 @@ tests/      Unit tests covering protocol parsing, table lookup, deduplication & 
 Requires Windows 10/11 and the LLVM-MinGW (UCRT) toolchain (plus Inno Setup 6 for packaging):
 
 ```powershell
-# Build CLI, run all 1207 unit tests, and build build\Octans.exe
+# Build CLI, run all 1210 unit tests, and build build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 # Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.14.exe)

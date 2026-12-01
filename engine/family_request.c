@@ -4387,9 +4387,11 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             ok = send_and_read_loop(&dev, 0, req, rlen, 4, 120u, wrap_parse_hx, &var, out);
         }
     } else if (e->family == FAM_RAPOO_PUSH) {
-        if (e->variant == VAR_RAPOO_GEN1_BA && dev.output_len >= 33u) {
-            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 33u;
-            size_t glen = (dev.input_len > 0u && dev.input_len <= sizeof(resp)) ? dev.input_len : 33u;
+        if (e->variant == VAR_RAPOO_GEN1_BA && dev.output_len + 1u >= 33u) {
+            /* HID caps report lengths exclude the Report ID byte: a 33-byte 0xBA report shows as
+             * output_len=32 / input_len=32 (verified on a wired VT9 Air 24AE:4400). */
+            size_t olen = (dev.output_len + 1u <= sizeof(req)) ? dev.output_len + 1u : 33u;
+            size_t glen = (dev.input_len > 0u && dev.input_len + 1u <= sizeof(resp)) ? dev.input_len + 1u : 33u;
             memset(req, 0, olen);
             octans_proto_build_rapoo_gen1_ba(req);
             if (octans_hid_write_output(&dev, req, olen) == 0 ||
