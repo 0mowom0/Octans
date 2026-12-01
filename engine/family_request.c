@@ -385,12 +385,16 @@ int octans_proto_parse_rog(const uint8_t *buf, size_t len, octans_proto_variant_
     /* Note: docs/02 line 238 specifies byte5 on the 03-prefixed Harpe/OMNI frame (= p[4] unprefixed). */
     if (p != buf) pct = buf[5];
     uint8_t chg = (p != buf) ? buf[10] : p[9];
-    uint16_t mv = (p != buf)
+    uint16_t mv_le = (p != buf)
+        ? (uint16_t)((uint16_t)buf[8] | ((uint16_t)buf[9] << 8))
+        : (uint16_t)((uint16_t)p[7] | ((uint16_t)p[8] << 8));
+    uint16_t mv_be = (p != buf)
         ? (uint16_t)(((uint16_t)buf[8] << 8) | buf[9])
         : (uint16_t)(((uint16_t)p[7] << 8) | p[8]);
+    uint16_t mv = (mv_le >= 2500u && mv_le <= 5000u) ? mv_le : mv_be;
 
     if (pct == 0u && chg == 0u) return 0; /* standby/idle, not 0% */
-    if (pct <= 4u && chg == 0u && mv == 0u) {
+    if (pct <= 4u && chg == 0u && (mv < 2500u || mv > 5000u)) {
         /* Legacy 0..4 step gauge (Keris/Chakram) */
         out->battery_percent = (int8_t)(pct * 25u);
         out->is_estimated = 1;
@@ -403,6 +407,105 @@ int octans_proto_parse_rog(const uint8_t *buf, size_t len, octans_proto_variant_
     out->power_state = chg ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
     out->valid = 1;
     return 1;
+}
+
+size_t octans_proto_parse_rog_omni_pairs(const uint8_t *buf, size_t len, uint16_t *out_pids, size_t max_pids) {
+    if (!buf || !out_pids || max_pids == 0u || len < 7u) return 0u;
+    const uint8_t *p = NULL;
+    size_t n = 0u;
+    if (buf[0] == 0x01u && buf[1] == 0xA0u) {
+        p = buf + 1;
+        n = len - 1u;
+    } else if (buf[0] == 0xA0u) {
+        p = buf;
+        n = len;
+    } else {
+        return 0u;
+    }
+    /* Pair list starts at p[4] (= buf[5] with Report ID 0x01): 4 bytes per slot, LE PID in bytes 0..1 */
+    size_t count = 0u;
+    for (size_t off = 4u; off + 2u <= n && count < max_pids; off += 4u) {
+        uint16_t pid = (uint16_t)((uint16_t)p[off] | ((uint16_t)p[off + 1u] << 8));
+        if (pid == 0u) break;
+        out_pids[count++] = pid;
+    }
+    return count;
+}
+
+const wchar_t *octans_rog_omni_device_name(uint16_t pid, octans_device_kind_t kind) {
+    static const struct { uint16_t pid; uint8_t kind; const wchar_t *name; } kOmni[] = {
+        {0x1B65u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Harpe Ace Mini"},
+        {0x1A94u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Harpe Ace Aim Lab"},
+        {0x1B68u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Harpe Ace Extreme"},
+        {0x1B69u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Harpe Ace Extreme"},
+        {0x1B1Au, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris II Ace"},
+        {0x1B18u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris II Ace"},
+        {0x1C0Eu, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris II Origin"},
+        {0x1D4Eu, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris II Origin"},
+        {0x1A68u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris Wireless Aimpoint"},
+        {0x1A6Au, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Keris Wireless Aimpoint"},
+        {0x1A72u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Gladius III Aimpoint"},
+        {0x1AD7u, (uint8_t)OCTANS_DEV_MOUSE,    L"ROG Strix Impact III Wireless"},
+        {0x1A85u, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Azoth"},
+        {0x1B42u, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Azoth Extreme"},
+        {0x1CF1u, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Azoth Extreme SE"},
+        {0x1AB0u, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Strix Scope II 96"},
+        {0x1B7Au, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Strix Scope II 96 RX"},
+        {0x1B06u, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Falchion RX"},
+        {0x1CEAu, (uint8_t)OCTANS_DEV_KEYBOARD, L"ROG Strix Morph 96"},
+    };
+    for (size_t i = 0; i < sizeof(kOmni) / sizeof(kOmni[0]); ++i) {
+        if (kOmni[i].pid == pid && (kind == OCTANS_DEV_UNKNOWN || kOmni[i].kind == (uint8_t)kind)) {
+            return kOmni[i].name;
+        }
+    }
+    return NULL;
+}
+
+int octans_rog_omni_resolve_name(const octans_hid_info_t *info,
+                                 const octans_hid_info_t *all,
+                                 size_t count,
+                                 octans_device_kind_t kind,
+                                 wchar_t out_name[64]) {
+    if (!info || !all || !out_name || info->vid != 0x0B05u || info->pid != 0x1ACEu) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        const octans_hid_info_t *s = &all[i];
+        if (s->vid != 0x0B05u || s->pid != 0x1ACEu) continue;
+        if (s->interface_num != 2 || s->usage_page != 0xFF02u) continue;
+        if (strcmp(s->group_key, info->group_key) != 0) continue;
+
+        octans_hid_dev_t dev;
+        if (octans_hid_open(s->path, 1, 1, &dev) < 0) return 0;
+        uint8_t req[65], resp[128];
+        size_t olen = (dev.output_len >= 64u && dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+        memset(req, 0, olen);
+        req[0] = 0x01u;
+        req[1] = 0xA0u;
+        int found = 0;
+        if (dev.can_read &&
+            (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+             octans_hid_write_output(&dev, req, olen) == 0)) {
+            for (int a = 0; a < 4; ++a) {
+                int n = octans_hid_read_input(&dev, resp, sizeof(resp), 160u);
+                if (n < 7) break;
+                uint16_t pids[4];
+                size_t pn = octans_proto_parse_rog_omni_pairs(resp, (size_t)n, pids, 4u);
+                for (size_t k = 0; k < pn; ++k) {
+                    const wchar_t *nm = octans_rog_omni_device_name(pids[k], kind);
+                    if (nm) {
+                        wcsncpy(out_name, nm, 63);
+                        out_name[63] = L'\0';
+                        found = 1;
+                        break;
+                    }
+                }
+                if (pn > 0u) break;
+            }
+        }
+        octans_hid_close(&dev);
+        return found;
+    }
+    return 0;
 }
 
 /* ---- Family 8: Corsair ---- */
@@ -3293,14 +3396,21 @@ static void init_reading_from_entry(const proto_entry_t *e,
             : (info->is_bluetooth ? OCTANS_CONN_BLUETOOTH : e->conn);
     wcsncpy(r->brand, e->brand, 31);
     r->brand[31] = L'\0';
-    if (info->product[0]) {
-        wcsncpy(r->name, info->product, 63);
-        r->name[63] = L'\0';
-    } else {
+    if (e->variant == VAR_ROG_OMNI_RX || e->variant == VAR_ROG_OMNI_KB) {
         wcsncpy(r->name, e->name, 63);
         r->name[63] = L'\0';
+        snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s:%s",
+                 info->vid, info->group_key, (e->variant == VAR_ROG_OMNI_KB) ? "kb" : "ms");
+    } else {
+        if (info->product[0]) {
+            wcsncpy(r->name, info->product, 63);
+            r->name[63] = L'\0';
+        } else {
+            wcsncpy(r->name, e->name, 63);
+            r->name[63] = L'\0';
+        }
+        snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s", info->vid, info->group_key);
     }
-    snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s", info->vid, info->group_key);
     snprintf(r->source_tag, sizeof(r->source_tag), "fam_%d_%d", (int)e->family, (int)e->variant);
 }
 
@@ -3488,9 +3598,6 @@ static int wrap_parse_eweadn(const uint8_t *b, size_t l, void *c, octans_proto_r
     (void)c;
     char dev_id[8] = {0};
     return octans_proto_parse_eweadn(b, l, o, dev_id);
-}
-static int wrap_parse_rog(const uint8_t *b, size_t l, void *c, octans_proto_reading_t *o) {
-    return octans_proto_parse_rog(b, l, *(const octans_proto_variant_t *)c, o);
 }
 static int wrap_parse_ss(const uint8_t *b, size_t l, void *c, octans_proto_reading_t *o) {
     return octans_proto_parse_steelseries(b, l, *(const octans_proto_variant_t *)c, o);
@@ -3744,11 +3851,22 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             }
-        } else {
+        } else if (dev.output_len >= 64u) {
             size_t rlen = 64u;
             octans_proto_build_rog_1207(octans_dec8(e->report_id, 5u), req, &rlen);
-            if (rlen > dev.output_len) rlen = dev.output_len;
-            ok = send_and_read_loop(&dev, 0, req, rlen, 4, 150u, wrap_parse_rog, &var, out);
+            if (dev.output_len <= sizeof(req)) rlen = dev.output_len;
+            if (octans_hid_write_output_intr(&dev, req, rlen) == 0 ||
+                octans_hid_write_output(&dev, req, rlen) == 0) {
+                for (int a = 0; a < 6; ++a) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
+                    if (n <= 0) break;
+                    if (n >= 3 && resp[1] == 0xFFu && resp[2] == 0xAAu) break;
+                    if (octans_proto_parse_rog(resp, (size_t)n, var, out)) {
+                        ok = 1;
+                        break;
+                    }
+                }
+            }
         }
     } else if (e->family == FAM_CORSAIR &&
                (e->variant == VAR_CORSAIR_BRAGI || e->variant == VAR_CORSAIR_HEADSET_V2) &&

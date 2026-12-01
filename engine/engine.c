@@ -250,10 +250,22 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
                         r.kind = inferred;
                     }
                 }
+                if (info->vid == 0x0B05u && info->pid == 0x1ACEu) {
+                    wchar_t omni_name[64];
+                    if (octans_rog_omni_resolve_name(info, eng->ifaces, eng->iface_count, r.kind, omni_name)) {
+                        wcsncpy(r.name, omni_name, 63);
+                        r.name[63] = L'\0';
+                    }
+                }
                 readings[rcount++] = r;
-                for (size_t k = 0; k < eng->iface_count; ++k) {
-                    if (strcmp(eng->ifaces[k].group_key, info->group_key) == 0) {
-                        group_hit[k] = 1;
+                if (info->vid == 0x0B05u && info->pid == 0x1ACEu) {
+                    /* OMNI receiver hosts mouse (0xFF01) & keyboard (0xFF00) on separate collections */
+                    group_hit[i] = 1;
+                } else {
+                    for (size_t k = 0; k < eng->iface_count; ++k) {
+                        if (strcmp(eng->ifaces[k].group_key, info->group_key) == 0) {
+                            group_hit[k] = 1;
+                        }
                     }
                 }
                 if (eng->cfg.debug_log) {
@@ -261,6 +273,17 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
                             info->vid, info->pid, r.source_tag, (int)r.battery_percent);
                 }
                 break;
+            }
+        }
+    }
+
+    /* Mark all collections of any hit ROG OMNI receiver so broad_scan skips its pair-list col */
+    for (size_t i = 0; i < eng->iface_count; ++i) {
+        if (group_hit[i] && eng->ifaces[i].vid == 0x0B05u && eng->ifaces[i].pid == 0x1ACEu) {
+            for (size_t k = 0; k < eng->iface_count; ++k) {
+                if (strcmp(eng->ifaces[k].group_key, eng->ifaces[i].group_key) == 0) {
+                    group_hit[k] = 1;
+                }
             }
         }
     }

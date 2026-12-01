@@ -41,6 +41,13 @@ void octans_proto_build_rog_1207(uint8_t report_id, uint8_t out_buf[65], size_t 
 void octans_proto_build_rog_kb(uint8_t report_id, uint8_t *out_buf, size_t len);
 int octans_proto_parse_rog(const uint8_t *buf, size_t len, octans_proto_variant_t var, octans_proto_reading_t *out);
 int octans_proto_parse_rog_kb(const uint8_t *buf, size_t len, uint16_t pid, octans_proto_reading_t *out);
+size_t octans_proto_parse_rog_omni_pairs(const uint8_t *buf, size_t len, uint16_t *out_pids, size_t max_pids);
+const wchar_t *octans_rog_omni_device_name(uint16_t pid, octans_device_kind_t kind);
+int octans_rog_omni_resolve_name(const octans_hid_info_t *info,
+                                 const octans_hid_info_t *all,
+                                 size_t count,
+                                 octans_device_kind_t kind,
+                                 wchar_t out_name[64]);
 octans_device_kind_t octans_infer_kind_from_group(const octans_hid_info_t *info,
                                                   const octans_hid_info_t *all,
                                                   size_t count);

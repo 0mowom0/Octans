@@ -1,9 +1,9 @@
 {
-  "version": "1.2.10",
-  "notes": "v1.2.10：修复蓝牙设备（如 Xbox 无线手柄等 BLE 外设）未连接时因 Windows 保留旧缓存电量导致误显示 100% 的问题：新增纯原生 C11 WinRT + bthprops + DEVPKEY_Aep_IsConnected 多层实时连接态校验，断连后自动隐藏不误报；同时新增蓝牙设备品类与图标识别（支持蓝牙手柄、TWS 耳机、鼠标、键盘、音箱与触控笔）。",
-  "sha256": "75AB4DB0C9460D64344DD89EDE49184D6C3407E54B9F0F40F804CE26AAEBED3F",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.10/Octans-Setup-v1.2.10.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.10/Octans-Setup-v1.2.10.exe",
+  "version": "1.2.11",
+  "notes": "v1.2.11：完整修复华硕 ROG OMNI 接收器（0B05:1ACE）及 ROG 龙鳞 Ace Mini（Harpe Ace Mini，OMNI 2.4G 与有线 0B05:1B63）电量读取：修正 OMNI 鼠标/键盘 HID Usage 匹配错误并切换为 Interrupt OUT 优先写入，新增 OMNI 配对表（01 A0）真实型号解析与同接收器鼠键并存显示，同时覆盖龙鳞 Ace Aim Lab / Extreme、月刃 2 Ace / Origin、战刃 3 Aimpoint 等全系 OMNI 外设。",
+  "sha256": "14B1FB2706FE38BAE30AFAA35F854E761AC1464C41DE36FF01A9698FC8C38E00",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.11/Octans-Setup-v1.2.11.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.11/Octans-Setup-v1.2.11.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

@@ -2795,6 +2795,65 @@ static void test_v1210_bt_live_and_kind(void) {
     ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, views[0].power_state);
 }
 
+static void test_v1211_rog_omni_and_harpe_ace_mini(void) {
+    /* 1. Real ROG OMNI receiver HID descriptors: mi_02&col03 (0xFF01:0x0001) & mi_02&col02 (0xFF00:0x0001) */
+    ASSERT_EQ_INT((int)VAR_ROG_OMNI_RX, first_matching_variant(0x0B05u, 0x1ACEu, 0xFF01u, 0x0001u, 2));
+    ASSERT_EQ_INT((int)VAR_ROG_OMNI_KB, first_matching_variant(0x0B05u, 0x1ACEu, 0xFF00u, 0x0001u, 2));
+    /* ROG Harpe Ace Mini wired (0B05:1B63 mi_00) */
+    ASSERT_EQ_INT((int)VAR_ROG_DIRECT_1207, first_matching_variant(0x0B05u, 0x1B63u, 0xFF00u, 0x0001u, 0));
+
+    /* 2. Real Harpe Ace Mini OMNI reply (55%, not charging, LE voltage 0x0EED = 3821 mV) */
+    uint8_t mini_rep[64] = {0x03, 0x12, 0x07, 0x00, 0x00, 0x37, 0x02, 0x0A, 0xED, 0x0E, 0x00, 0x00, 0x01};
+    octans_proto_reading_t r;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rog(mini_rep, sizeof(mini_rep), VAR_ROG_OMNI_RX, &r));
+    ASSERT_EQ_INT(55, r.battery_percent);
+    ASSERT_EQ_INT(3821, r.voltage_mv);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* Charging state */
+    mini_rep[5] = 20u;
+    mini_rep[10] = 1u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rog(mini_rep, sizeof(mini_rep), VAR_ROG_OMNI_RX, &r));
+    ASSERT_EQ_INT(20, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 3. OMNI pair-list parser: Falchion RX (0x1B06) + Harpe Ace Mini (0x1B65) */
+    const uint8_t pairs_rep[16] = {0x01, 0xA0, 0x00, 0x02, 0x00, 0x06, 0x1B, 0x02, 0x04, 0x65, 0x1B, 0x03, 0x05, 0, 0, 0};
+    uint16_t pids[4] = {0};
+    ASSERT_EQ_INT(2, octans_proto_parse_rog_omni_pairs(pairs_rep, sizeof(pairs_rep), pids, 4));
+    ASSERT_EQ_INT(0x1B06, pids[0]);
+    ASSERT_EQ_INT(0x1B65, pids[1]);
+    const wchar_t *mname = octans_rog_omni_device_name(0x1B65u, OCTANS_DEV_MOUSE);
+    const wchar_t *kname = octans_rog_omni_device_name(0x1B06u, OCTANS_DEV_KEYBOARD);
+    ASSERT_TRUE(mname != NULL && wcscmp(mname, L"ROG Harpe Ace Mini") == 0);
+    ASSERT_TRUE(kname != NULL && wcscmp(kname, L"ROG Falchion RX") == 0);
+    ASSERT_TRUE(octans_rog_omni_device_name(0x1B65u, OCTANS_DEV_KEYBOARD) == NULL);
+
+    /* 4. OMNI mouse + keyboard on the SAME receiver merge as 2 distinct devices */
+    octans_merge_state_t om;
+    octans_merge_init(&om);
+    octans_proto_reading_t obatch[2];
+    octans_reading_init(&obatch[0]);
+    obatch[0].valid = 1; obatch[0].vid = 0x0B05; obatch[0].pid = 0x1ACE;
+    obatch[0].kind = OCTANS_DEV_MOUSE; obatch[0].conn = OCTANS_CONN_DONGLE_24G;
+    obatch[0].power_state = OCTANS_PWR_DISCHARGING; obatch[0].battery_percent = 55;
+    wcscpy(obatch[0].brand, L"ASUS ROG"); wcscpy(obatch[0].name, L"ROG Harpe Ace Mini");
+    strcpy(obatch[0].stable_id, "0b05:grp1:ms");
+
+    octans_reading_init(&obatch[1]);
+    obatch[1].valid = 1; obatch[1].vid = 0x0B05; obatch[1].pid = 0x1ACE;
+    obatch[1].kind = OCTANS_DEV_KEYBOARD; obatch[1].conn = OCTANS_CONN_DONGLE_24G;
+    obatch[1].power_state = OCTANS_PWR_DISCHARGING; obatch[1].battery_percent = 66;
+    wcscpy(obatch[1].brand, L"ASUS ROG"); wcscpy(obatch[1].name, L"ROG Falchion RX");
+    strcpy(obatch[1].stable_id, "0b05:grp1:kb");
+
+    octans_merge_apply(&om, obatch, 2, 1000ULL);
+    octans_device_view_t oviews[4];
+    ASSERT_EQ_INT(2, octans_merge_export(&om, oviews, 4));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -2818,6 +2877,7 @@ int main(void) {
     test_tier1_verified_brands();
     test_tier2_70plus_brands();
     test_v1210_bt_live_and_kind();
+    test_v1211_rog_omni_and_harpe_ace_mini();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
