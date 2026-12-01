@@ -17,7 +17,7 @@
   ·
   <a href="README_EN.md">English</a>
   ·
-  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe"><b>国内高速下载</b></a>
+  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe"><b>国内高速下载</b></a>
   ·
   <a href="https://github.com/s0ng1v/Octans/releases/latest"><b>GitHub Releases</b></a>
   ·
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe"><img alt="Download v1.2.9" src="https://img.shields.io/badge/download-v1.2.9-E05D44"></a>
+  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe"><img alt="Download v1.2.14" src="https://img.shields.io/badge/download-v1.2.14-E05D44"></a>
   <a href="https://github.com/s0ng1v/Octans/releases"><img alt="Total Downloads" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-en.json"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-007EC6"></a>
   <img alt="Platform Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-007EC6">
@@ -47,18 +47,18 @@
 
 - **任务栏右下角一眼看电量**：点击面板中任意设备卡片，即可将其直接固定到 Windows 任务栏托盘，支持同时固定多台外设到任务栏。
 - **常驻性能消耗极低**：静默驻留托盘时 0% CPU、< 5 MB 内存，不加载任何显卡 3D 驱动或浏览器内核，闲置自动释放面板内存，全程零遥测（默认每日最多仅只读检查一次公开版本号，绝不静默下载且不上传任何信息，可在右键菜单一键关闭）。
-- **即装即用**：支持 **70+ 主流品牌**的 2.4G 无线鼠标、键盘、耳机与手柄，自动监听 USB 2.4G 接收器热插拔与电脑休眠唤醒，无需运行驱动程序。
+- **即装即用**：支持 **75+ 主流品牌**的 2.4G 无线鼠标、键盘、耳机与手柄，自动监听 USB 2.4G 接收器热插拔与电脑休眠唤醒，无需运行驱动程序。
 
 
 
 ## 下载与安装
 
-推荐直接下载安装程序 **`Octans-Setup-v1.2.9.exe`**，双击一键完成安装（自动配置开机静默启动并支持 Windows 系统标准卸载）：
+推荐直接下载安装程序 **`Octans-Setup-v1.2.14.exe`**，双击一键完成安装（自动配置开机静默启动并支持 Windows 系统标准卸载）：
 
 | 下载通道 | 说明 | 地址 |
 |---|---|---|
-| **国内高速下载（推荐）** | AtomGit 官方 CDN 免登录直下，国内网络流畅 | [直接下载 Octans-Setup-v1.2.9.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe) · [全部版本](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
-| **GitHub 官方发布** | 全球主发布页与完整版本归档 | [直接下载 Octans-Setup-v1.2.9.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.9/Octans-Setup-v1.2.9.exe) · [Releases 页面](https://github.com/s0ng1v/Octans/releases/latest) |
+| **国内高速下载（推荐）** | AtomGit 官方 CDN 免登录直下，国内网络流畅 | [直接下载 Octans-Setup-v1.2.14.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe) · [全部版本](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
+| **GitHub 官方发布** | 全球主发布页与完整版本归档 | [直接下载 Octans-Setup-v1.2.14.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.14/Octans-Setup-v1.2.14.exe) · [Releases 页面](https://github.com/s0ng1v/Octans/releases/latest) |
 
 > **使用提示**：
 > 1. 首次安装运行后，若任务栏图标被系统折叠进右下角 `^` 箭头内，直接将其拖出到任务栏即可永久常驻显示。
@@ -69,22 +69,22 @@
 
 ## 支持的品牌与外设
 
-支持 **70+ 主流品牌**（内置 **75 家**具名品牌协议 + 5 大公模平台 + 蓝牙/XInput 全生态兜底）的 2.4G 无线外设、蓝牙设备与无线手柄，涵盖鼠标、键盘、耳机与手柄，即插即用（部分型号未经真机测试，可能会有检测不到的情况，欢迎提 Issues）：
+支持 **75+ 主流品牌**（内置 **79 家**具名品牌协议 + 5 大公模平台 + 蓝牙/XInput 全生态兜底）的 2.4G 无线外设、蓝牙设备与无线手柄，涵盖鼠标、键盘、耳机与手柄，即插即用（部分型号未经真机测试，可能会有检测不到的情况，欢迎提 Issues）：
 
 | 品牌 | 支持设备与常见型号 |
 |---|---|
 | **罗技 Logitech** | G PRO / GPW 全系、G502 / G903 / G304、MX 办公鼠键；G915 / MX Keys 等键盘；G435 / G533 / G535 / G733 / G935 / PRO X、Astro A50 等无线耳机 |
 | **雷蛇 Razer** | 炼狱蝰蛇 V3/V4 Pro、毒蝰 V2/V3/V4 Pro、巴塞利斯蛇等鼠标；黑寡妇 / 噬魂金蝎无线键盘；旋风黑鲨 V2 Pro / V3、梭鱼系列无线耳机 |
 | **海盗船 Corsair / 赛睿 SteelSeries / HyperX** | 海盗船 Dark Core Pro SE / M75 鼠标、**K65 PLUS 键盘**、**Void v2 / Void Elite / Virtuoso SE·XT·Max / HS80 Max·RGB 耳机**；赛睿 Aerox / Rival 3 鼠标、**Apex Pro TKL / Mini 无线键盘**、Arctis 1 / 7 / 7+ / 9 / Pro / Nova 3·5·7·Pro·Elite / **GameBuds & GameBuds X**；HyperX 飓风 Cloud II（HP & **Kingston**）/ III / Alpha / Flight 耳机与脉冲星鼠标 |
-| **华硕 ASUS ROG & TUF / 联想 Lenovo / 微星 MSI / 酷冷至尊 Cooler Master** | 华硕 ROG 龙鳞 / 月刃 / 战刃鼠标、游侠 Scope RX TKL / Scope II 96 / Azoth / Claymore II / Falchion / OMNI 键盘、**ROG Strix Go 2.4 / TUF H3 无线耳机**；联想 **拯救者 Legion M6X 系列（M6X S / SE / L）** 与 VoIP 耳机；**微星 VERSA 300 Elite / VERSA PRO**；**酷冷至尊 MM712 / MM731** |
-| **索尼 Sony / Jabra 捷波朗 / Poly 缤特力 / Turtle Beach / Skullcandy / JBL / 音珀 EPOS / 水月雨 MOONDROP / 斐风 FIFINE** | 索尼 INZONE Buds / PULSE 3D；**Jabra Link 380 / 390（Evolve2 等）**；**Poly / Plantronics BT600（Voyager 等）**；**乌龟海岸 Stealth Pro II / Stealth 700 Gen 3 / Atlas Air**；**Skullcandy PLYR / Crusher PLYR 720**；JBL **Quantum 810 / 910**；音珀 H3PRO；**水月雨 GM01 Pro**；斐风 HT6；Audeze Maxwell |
-| **樱桃 Cherry / 杜伽 DURGOD / 高斯 GANSS / 铝厂 IQUNIX / Keychron / 洛斐 / Red Square** | **樱桃 MX 3.0S Wireless**；杜伽无线键盘；**高斯 GS3075T**；IQUNIX 无线键鼠；Keychron、洛斐 Flow Lite84 / Hyzen、**Red Square Alumix TKL** 等主流三模机械键盘及 VIA/QMK 电池键盘 |
-| **雷柏 Rapoo** | VT0 / VT0 MAX / VT0 Air MAX、VT1 / VT3 / VT7 / VT9 二代及全系 VT 无线鼠标、V700DIY 无线键盘与无线接收器外设 |
+| **华硕 ASUS ROG & TUF / 联想 Lenovo / 微星 MSI / 酷冷至尊 Cooler Master** | 华硕 ROG **龙鳞 Harpe Ace Mini / OMNI 接收器** / 月刃 / 战刃鼠标、游侠 Scope RX TKL / Scope II 96 / Azoth / Claymore II / Falchion 键盘、**ROG Strix Go 2.4 / TUF H3 无线耳机**；联想 **拯救者 Legion M6X 系列（M6X S / SE / L）** 与 VoIP 耳机；**微星 VERSA 300 Elite / VERSA PRO**；**酷冷至尊 MM712 / MM731** |
+| **索尼 Sony / Jabra / Poly / Turtle Beach / Skullcandy / JBL / iKF / 音珀 EPOS / 水月雨 / 斐风** | 索尼 INZONE Buds / PULSE 3D；**Jabra Link 380 / 390**；**Poly BT600**；**乌龟海岸 Stealth Pro II / 700 Gen 3 / Atlas Air**；**Skullcandy PLYR / 720**；JBL **Quantum 810 / 910**；**iKF（V11 Pro / King G / A30 幻影等）**；音珀 H3PRO；**水月雨 GM01 Pro**；斐风 HT6；Audeze Maxwell |
+| **樱桃 Cherry / 杜伽 / 高斯 / 珂芝 KZZI / 贱驴 / IQUNIX / Keychron / 洛斐 / Red Square** | **樱桃 MX 3.0S Wireless**；杜伽无线键盘；**高斯 GS3075T**；**珂芝 KZZI（K75 V2 / I75 / Z75 / Z98 等）**；**贱驴 JamesDonkey**；IQUNIX 无线键鼠；Keychron、洛斐 Flow Lite84 / Hyzen、**Red Square Alumix TKL** 及 VIA/QMK 电池键盘 |
+| **雷柏 Rapoo** | **VT9 Air / VT9 Pro / VT1 Pro / VT3 Pro 一代全系**（2.4G/有线）与 **VT0 / VT0 MAX / VT0 Air MAX / VT7 / VT9 Pro V2 二代全系**无线鼠标、V700DIY 无线键盘 |
 | **漫步者 EDIFIER / 漫步者电竞 HECATE** | HECATE G5 MAX / V2 / 底座版 / G4 MAX / G3 MAX / G3 / G2 MAX / V5 MAX / V3 MAX 无线耳机、GX03 ULTRA / GX05 大师版无线 TWS、G5M / G3M / G2M 无线鼠标；花再 Halo Space / Evo Space 无线耳机与 TempoHub 键鼠（蓝牙耳机同步直读） |
-| **ATK / VXE / VGN / 兰族 LAMZU / Finalmouse / 忍者 Ninjutso / Pulsar / 影魔 WLmouse / 唯硕 Waizowl** | ATK / VXE 蜻蜓 R1、F1、A9、X1、V3 星闪鼠标及 **VGN VXE75 V2** / V75X / A87 / A98 键盘；兰族 Maya X / Inca / Atlantis；**Finalmouse UltralightX（ULX）**；忍者 **Sora V3** / Sora V2；Pulsar X2 / Xlite；影魔 Beast X；**唯硕 OGM 8K**；G-Wolves / VAXEE / NZXT / Hitscan / Glorious / Endgame Gear / 扎品 Z1 Pro·Z2 |
+| **ATK / VXE / VGN / 兰族 LAMZU / Finalmouse / 忍者 Ninjutso / Pulsar / 影魔 WLmouse / 唯硕 Waizowl** | ATK / VXE 蜻蜓 R1、F1、A9、X1、V3 星闪鼠标及 **VGN N75 Pro / N75 V2 / V108 / VXE75 V2** / V75X / A87 / A98 键盘；兰族 Maya X / Inca / Atlantis；**Finalmouse UltralightX（ULX）**；忍者 **Sora V3** / Sora V2；Pulsar X2 / Xlite；影魔 Beast X；**唯硕 OGM 8K**；G-Wolves / VAXEE / NZXT / Hitscan / Glorious / Endgame Gear / 扎品 Z1 Pro·Z2 |
 | **迈从 MCHOSE** | A7 / M7 / L7 / G3 / G7 / G7 MAX / A5 / K5 / R7 等无线鼠标；G87 V3 / K87 V3 / G98 V3 / K99 V3 / G87 V2 / G75 V2 / K87S / X75 / Z75 及磁轴机械键盘；V9 / V9 Turbo / V9 Pro 2 / S9 / R9 等无线耳机 |
 | **凌豹 LEOBOG / 狼蛛 AULA / WOB / 艾酷 Akko / 魔极客 MonsGeek** | 凌豹 Hi75C Pro / Hi98 Pro / Hi87 Pro / Hi8 / AMG65 键盘与 GM2 鼠标；狼蛛 F75 / F87 / F87 Pro V2C / F99；WOB Rainy75 V2 / Zen65 / Rainy S1；艾酷 Akko / 魔极客 MonsGeek 三模键盘（含 FUN60 Pro） |
-| **达摩鲨 Darmoshark / 多彩 Delux / 英菲克 Inphic / 黑爵 AJAZZ / 达尔优 Dareu / 红龙 Redragon / 宜丽客 ELECOM** | 达摩鲨 M3 / M3S / M2 / M5 / N3 / N5 鼠键；**多彩 M800 Pro**；**英菲克 In9 Pro / KP 8K**；黑爵 AJ179 / AK820；达尔优 A950 / A900；红龙 **M690 PRO** / M991 / M918；**宜丽客 BlueLED 无线鼠标**；前行者 S9 / H2 / **X23 Pro**；**CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
+| **瓦尔基里 VALKYRIE / 前行者 EWEADN / 达摩鲨 / 多彩 / 英菲克 / 黑爵 / 达尔优 / 红龙 / 宜丽客** | **瓦尔基里 VK M3 Pro / M3 Lite / M3 / M1 / M2 / M5 / M7 Pro 全系**；**前行者 X23 Pro / S9 / H2**；达摩鲨 M3 / M3S / M2 / M5 / N3 / N5；**多彩 M800 Pro**；**英菲克 In9 Pro / KP 8K**；黑爵 AJ179 / AK820；达尔优 A950 / A900；红龙 **M690 PRO** / M991 / M918；**宜丽客 BlueLED**；**CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
 | **机械师 Machenike / 雷神 ThundeRobot / 因科特 INCOTT / 攻击鲨 Attack Shark / 血手幽灵 Bloody / Bytech 916** | 机械师 L8 MAX、雷神 ML9 mini / X7s Pro·Max·Ultra；因科特 G23 / G24 / Ghero / Zero；攻击鲨 X11 / X3 / **X3 Max** / X6 / R1；血手幽灵 SG5 Pro 8K；Bytech 916 平台键盘（RK R98Pro V2、VGN V98Pro V3 / V87 V2 / V108、GravaStar 等） |
 | **无线手柄与通用蓝牙外设** | **飞智**八爪鱼 5 / 黑武士 5 Pro / 八爪鱼 6、**盖世小鸡 Cyclone 2 / Nova 2 Lite**、**北通鲲鹏 KP40D**（均已支持 2.4G 私有协议精确电量）、**NVIDIA SHIELD**、**Amazon Luna**、**SInput（ProGCC 等）**、Xbox / XInput 生态、八位堂 8BitDo、索尼 DualSense / DualShock 4、任天堂 Switch Pro / Joy-Con、Steam 手柄；以及绝大多数蓝牙鼠标、键盘与耳机 |
 
@@ -99,7 +99,7 @@
 ### 技术实现与极致轻量设计
 
 - **纯原生零依赖**：后端协议引擎采用纯 C11，界面采用 Win32 + Direct2D / DirectWrite 轻量软件渲染（彻底避免常驻加载 D3D11 / GPU 驱动模块，同时对非输入窗口解绑 IME 防止输入法 DLL 注入）；无 Electron / Chromium / WebView2 / .NET / `libstdc++` 运行时依赖。
-- **超小体积**：桌面主程序 `Octans.exe` 仅约 **390 KB**（严守 400 KB 上限），独立命令行工具 `octans-cli.exe` 仅约 **157 KB**。
+- **超小体积**：桌面主程序 `Octans.exe` 仅约 **396.5 KB**（严守 400 KB 上限），独立命令行工具 `octans-cli.exe` 仅约 **164 KB**。
 - **按需释放与零静态网络导入**：面板关闭后自动释放离屏缓冲并触发工作集回收；PE 导入表零网络 DLL 静态依赖，仅在检查或下载更新时按需动态加载 `winhttp.dll` 与 `bcrypt.dll` 并在完成后立即卸载。
 
 ### 目录结构
@@ -113,7 +113,7 @@ cli/        独立无头命令行工具（支持 list --json、test-rule、probe
 include/    后端与 UI 稳定 C ABI 头文件与版本定义
 assets/     Octans 品牌视觉资产与多分辨率图标
 installer/  Inno Setup 安装脚本与一键打包脚本
-tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（1178 项断言）
+tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（1207 项断言）
 ```
 
 ### 从源码构建
@@ -121,10 +121,10 @@ tests/      协议解析、混淆表匹配、多端去重与 ABI 单元测试（
 需要 Windows 10/11 与 LLVM-MinGW (UCRT) 工具链（打包安装程序需 Inno Setup 6）：
 
 ```powershell
-# 一键编译命令行工具、运行 1178 项单元测试并构建 build\Octans.exe
+# 一键编译命令行工具、运行 1207 项单元测试并构建 build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# 一键构建并打包为 Windows 安装程序（输出 dist\Octans-Setup-v1.2.9.exe）
+# 一键构建并打包为 Windows 安装程序（输出 dist\Octans-Setup-v1.2.14.exe）
 powershell -ExecutionPolicy Bypass -File .\installer\package.ps1
 
 # 单独编译并预览无硬件 UI Demo

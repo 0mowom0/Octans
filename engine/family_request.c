@@ -919,11 +919,37 @@ void octans_proto_build_rapoo_vision(uint8_t out64[64]) {
     f[1] = (uint8_t)((sum >> 8) & 0xFFu);
 }
 
+void octans_proto_build_rapoo_gen1_ba(uint8_t out33[33]) {
+    memset(out33, 0, 33u);
+    out33[0] = 0xBAu;
+    out33[1] = 0xFFu;
+    out33[2] = 0xAAu;
+}
+
 int octans_proto_parse_rapoo(const uint8_t *buf,
                              size_t len,
                              octans_proto_variant_t var,
                              octans_proto_reading_t *out) {
     if (!buf || !out) return 0;
+
+    if (var == VAR_RAPOO_GEN1_BA && len >= 3u) {
+        const uint8_t *d = buf;
+        size_t n = len;
+        if (buf[0] == 0xBAu && len >= 4u) {
+            d = buf + 1;
+            n = len - 1u;
+        }
+        if (n < 3u || d[0] != 0x01u) return 0;
+        uint8_t st = d[1];
+        uint8_t pct = d[2];
+        if (st != 1u && st != 2u) return 0;
+        if (pct > 100u) pct = 100u;
+        if (pct == 0u && st == 1u) return 0;
+        out->battery_percent = (int8_t)pct;
+        out->power_state = (st == 2u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+        out->valid = 1;
+        return 1;
+    }
 
     if (var == VAR_RAPOO_VISION_AP && len >= 9u) {
         const uint8_t *d = buf;
@@ -4360,8 +4386,37 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             else { req[0]=0x50; req[1]=0x02; }
             ok = send_and_read_loop(&dev, 0, req, rlen, 4, 120u, wrap_parse_hx, &var, out);
         }
-    } else if (e->family == FAM_RAPOO_PUSH && dev.can_read) {
-        if (e->variant == VAR_RAPOO_VISION_AP && dev.output_len >= 64u) {
+    } else if (e->family == FAM_RAPOO_PUSH) {
+        if (e->variant == VAR_RAPOO_GEN1_BA && dev.output_len >= 33u) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 33u;
+            size_t glen = (dev.input_len > 0u && dev.input_len <= sizeof(resp)) ? dev.input_len : 33u;
+            memset(req, 0, olen);
+            octans_proto_build_rapoo_gen1_ba(req);
+            if (octans_hid_write_output(&dev, req, olen) == 0 ||
+                octans_hid_write_output_intr(&dev, req, olen) == 0) {
+                Sleep(50);
+                for (int r = 0; r < 3 && !ok; ++r) {
+                    int n = octans_hid_get_input_report(&dev, 0xBAu, resp, glen);
+                    if (n >= 3 && octans_proto_parse_rapoo(resp, (size_t)n, var, out)) {
+                        ok = 1;
+                        break;
+                    }
+                    if (n < 0) {
+                        if (dev.can_read) {
+                            int rn = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                            if (rn >= 3 && octans_proto_parse_rapoo(resp, (size_t)rn, var, out)) {
+                                ok = 1;
+                            }
+                        }
+                        break;
+                    }
+                    if (r < 2) Sleep(50);
+                }
+                if (ok && (info->pid & 0xFF00u) == 0x4400u) {
+                    out->conn = OCTANS_CONN_WIRED;
+                }
+            }
+        } else if (e->variant == VAR_RAPOO_VISION_AP && dev.can_read && dev.output_len >= 64u) {
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
             octans_proto_build_rapoo_vision(req);
             static const uint32_t tms[2] = { 300u, 120u };
@@ -4373,7 +4428,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     if (n >= 9 && octans_proto_parse_rapoo(resp, (size_t)n, var, out)) { ok = 1; break; }
                 }
             }
-        } else if (e->variant == VAR_RAPOO_CH315 && dev.output_len >= 3u) {
+        } else if (e->variant == VAR_RAPOO_CH315 && dev.can_read && dev.output_len >= 3u) {
             static const uint8_t rids[4] = { 0u, 1u, 2u, 4u };
             static const uint8_t sels[2] = { 1u, 2u };
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
@@ -4513,17 +4568,24 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                    dev.output_len >= 32u && dev.can_read) {
             size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
             if (e->variant == VAR_KB_ATK_EVISION) {
-                memset(req, 0, olen);
-                req[0] = 0x04u;
-                req[1] = 0x01u;
-                req[3] = 0x1Au;
-                if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
-                    octans_hid_write_output(&dev, req, olen) == 0) {
-                    for (int t = 0; t < 5; ++t) {
-                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
-                        if (n >= 9 && octans_proto_parse_keyboard(resp, (size_t)n, var, 0x0001u, out)) {
-                            ok = 1;
-                            break;
+                /* 1) Official VGN/EVision weisheng query: [0x04, 0x00, 0x00, 0x1A, 0x06, ...]
+                 *    Required for 2.4G dongles like VGN N75 Pro (320F:5088) where len=0 is dropped.
+                 * 2) Fallback req_id=1 query for legacy EVision firmwares. */
+                static const uint8_t ev_rids[2] = { 0x00u, 0x01u };
+                for (int ei = 0; ei < 2 && !ok; ++ei) {
+                    memset(req, 0, olen);
+                    req[0] = 0x04u;
+                    req[1] = ev_rids[ei];
+                    req[3] = 0x1Au;
+                    req[4] = 0x06u;
+                    if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
+                        octans_hid_write_output(&dev, req, olen) == 0) {
+                        for (int t = 0; t < 5; ++t) {
+                            int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                            if (n >= 9 && octans_proto_parse_keyboard(resp, (size_t)n, var, (uint32_t)ev_rids[ei], out)) {
+                                ok = 1;
+                                break;
+                            }
                         }
                     }
                 }
@@ -4538,6 +4600,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     memset(req, 0, olen);
                     req[0] = 0x04u;
                     req[3] = 0x1Au; /* GET_BATTERY */
+                    req[4] = 0x06u;
                     if (octans_hid_write_output_intr(&dev, req, olen) == 0 ||
                         octans_hid_write_output(&dev, req, olen) == 0) {
                         for (int t = 0; t < 5; ++t) {
