@@ -1,9 +1,9 @@
 {
-  "version": "1.2.15",
-  "notes": "v1.2.15：彻底修复部分设备同步 HID WriteFile 永久阻塞导致「一直显示扫描中」且所有鼠标不显示的问题（改为独立 OVERLAPPED 异步写句柄 + 250ms 超时与 CancelIoEx 清理 + 后台栈扩容 + UI 15s 看门狗）；经官方客户端/源码实证新增雷柏 MT760 NL 星闪版（及 MT760/Mini/MT560/MT550/MT750/VT7ULTRA NL）、狼蛛 HERO68 MINI Air / HERO 68 Air / HERO 75 Air 8K 接收器（Wireless8K 分帧 ACK + Bytech V3 0x87）、飞智黑武士 3/4 Pro & 八爪鱼 3/4 & 冰原狼 2（Space Station 3.0 DInput HID 05 EC）、赛洛斯 Scyrox 无线/有线鼠标适配。",
-  "sha256": "266D5980DBC60AD15AF5ACE17C5D8084271F5A09A0974E2665E3EB0EC6C4F57A",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe",
+  "version": "1.2.16",
+  "notes": "v1.2.16：合并 PR #7（感谢 @ShenEnL！）并完整修复前行者 EWEADN X23 Pro 全版本无线/有线识别（远大芯 04F3:026F/026E/026D 跨集合 GetFeature(0x05) 触发 Input 0x04 + 实机满电/5s 心跳兼容；富芮坤 A8A5/A8A4:2255 Scheme C 0xF0 Report ID 与桌面驱动 55 30 A5 2E 2E 校验帧）；修复雷柏 VT9 Air 有线（24AE:4400）0x000E 集合与 32B 长度判定；对照 Linux 内核 hid-playstation.c 补全索尼 PS5 DualSense / Edge（USB 0x01 + 蓝牙只读 GetFeature 0x05 激活 78B 0x31）与 PS4 DualShock 4（USB 0x01 + 蓝牙 0x11 + 官方无线适配器 054C:0BA0 断连位检测）全模式电量支持。",
+  "sha256": "FECAE127D1423FC00E0188F93F869FA33C79D74D305A218ABD445834761C21D9",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

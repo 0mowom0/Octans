@@ -2981,6 +2981,12 @@ static void test_v1213_valkyrie_eweadn_rapoo(void) {
     octans_proto_build_eweadn_freq(1, fq_req);
     ASSERT_EQ_INT(0xF0, fq_req[1]);
     ASSERT_EQ_INT(0xA5, fq_req[3]);
+    octans_proto_build_eweadn_freq(2, fq_req);
+    ASSERT_EQ_INT(0x55, fq_req[1]);
+    ASSERT_EQ_INT(0x30, fq_req[2]);
+    ASSERT_EQ_INT(0xA5, fq_req[3]);
+    ASSERT_EQ_INT(0x2E, fq_req[4]);
+    ASSERT_EQ_INT(0x2E, fq_req[5]);
     uint8_t fq_a[65] = {0x00, 0xAA, 0x30, 0x01, 0x0B, 0x2E, 0x01, 0x01, 0x01, 88u, 1u};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_a, sizeof(fq_a), &r));
@@ -2991,6 +2997,15 @@ static void test_v1213_valkyrie_eweadn_rapoo(void) {
     ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_c, sizeof(fq_c), &r));
     ASSERT_EQ_INT(72, r.battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    uint8_t fq_c_rid[64] = {0xF0, 0x30, 0xA5, 0x0B, 0x2E, 0x01, 0x01, 0x01, 64u, 1u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_c_rid, sizeof(fq_c_rid), &r));
+    ASSERT_EQ_INT(64, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    uint8_t fq_c_any[64] = {0x05, 0x30, 0xA5, 0x0B, 0x2E, 0x01, 0x01, 0x01, 53u, 0u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_freq(fq_c_any, sizeof(fq_c_any), &r));
+    ASSERT_EQ_INT(53, r.battery_percent);
 
     /* 6. EWEADN X23 Pro yuandaxin (04F3:026F / 026E) Input Report 0x04 */
     /* Real receiver descriptor: the 0x04 push lives on the 0x000A input collection (IN=32, MI=01);
@@ -3240,6 +3255,103 @@ static void test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k(void) {
     ASSERT_EQ_INT(0, octans_proto_parse_flydigi_v1(fd1_rep, sizeof(fd1_rep), &r));
 }
 
+static void test_v1216_ps4_ps5_and_eweadn_x23(void) {
+    octans_proto_reading_t r;
+
+    /* 1. EWEADN X23 Pro 04F3:026D match & st==2 full override */
+    octans_hid_info_t yinfo;
+    memset(&yinfo, 0, sizeof(yinfo));
+    yinfo.vid = 0x04F3u; yinfo.pid = 0x026Du; yinfo.usage_page = 0x000Au; yinfo.input_len = 32u;
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_YDX, first_matching_variant_info(&yinfo));
+    uint8_t ydx_st2[16] = {0x04, 1u, 1u, 2u, 0u, 2u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_eweadn_ydx(ydx_st2, sizeof(ydx_st2), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    /* 2. PS5 DualSense (054C:0CE6) & DualSense Edge (054C:0DF2): USB 0x01 + BT 0x31 */
+    ASSERT_EQ_INT((int)VAR_INDEP_DUALSENSE, first_matching_variant(0x054Cu, 0x0CE6u, 0x0001u, 0x0005u, 0));
+    ASSERT_EQ_INT((int)VAR_INDEP_DUALSENSE, first_matching_variant(0x054Cu, 0x0DF2u, 0x0001u, 0x0005u, 0));
+    uint8_t ps5_usb[64];
+    memset(ps5_usb, 0, sizeof(ps5_usb));
+    ps5_usb[0] = 0x01u;
+    ps5_usb[53] = 0x17u; /* st=1 (charging), lvl=7 -> 75% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ps5_usb, sizeof(ps5_usb), VAR_INDEP_DUALSENSE, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    /* PS5 USB minimal 10B BT default report must be rejected */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_indep(ps5_usb, 10u, VAR_INDEP_DUALSENSE, &r));
+    /* PS5 Bluetooth Report 0x31 (78B): status[0] at buf[54] */
+    uint8_t ps5_bt[78];
+    memset(ps5_bt, 0, sizeof(ps5_bt));
+    ps5_bt[0] = 0x31u;
+    ps5_bt[54] = 0x06u; /* st=0 (discharging), lvl=6 -> 65% */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ps5_bt, sizeof(ps5_bt), VAR_INDEP_DUALSENSE, &r));
+    ASSERT_EQ_INT(65, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(OCTANS_CONN_BLUETOOTH, r.conn);
+    /* PS5 full (st=2) and error (st=0xF) */
+    ps5_bt[54] = 0x20u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ps5_bt, sizeof(ps5_bt), VAR_INDEP_DUALSENSE, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    ps5_bt[54] = 0xF0u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_indep(ps5_bt, sizeof(ps5_bt), VAR_INDEP_DUALSENSE, &r));
+
+    /* 3. PS4 DualShock 4 (054C:05C4 / 09CC / 0BA0): USB 0x01 + BT 0x11 + Dongle 0BA0 */
+    ASSERT_EQ_INT((int)VAR_INDEP_DUALSHOCK4, first_matching_variant(0x054Cu, 0x05C4u, 0x0001u, 0x0005u, 0));
+    ASSERT_EQ_INT((int)VAR_INDEP_DUALSHOCK4, first_matching_variant(0x054Cu, 0x09CCu, 0x0001u, 0x0005u, 0));
+    ASSERT_EQ_INT((int)VAR_INDEP_DUALSHOCK4, first_matching_variant(0x054Cu, 0x0BA0u, 0x0001u, 0x0005u, 0));
+    /* DS4 USB Report 0x01 (64B): status[0] at buf[30], cable=1 (0x10), lvl=8 -> 85% charging */
+    uint8_t ds4_usb[64];
+    memset(ds4_usb, 0, sizeof(ds4_usb));
+    ds4_usb[0] = 0x01u;
+    ds4_usb[30] = 0x18u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ds4_usb, sizeof(ds4_usb), VAR_INDEP_DUALSHOCK4, &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    /* DS4 USB Full: cable=1 + lvl=11 (0x1B) -> 100% FULL */
+    ds4_usb[30] = 0x1Bu;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ds4_usb, sizeof(ds4_usb), VAR_INDEP_DUALSHOCK4, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    /* DS4 USB charge error (0x1F) rejected */
+    ds4_usb[30] = 0x1Fu;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_indep(ds4_usb, sizeof(ds4_usb), VAR_INDEP_DUALSHOCK4, &r));
+    /* DS4 Official Wireless Adapter (054C:0BA0): buf[31] bit2 == 1 -> asleep/disconnected */
+    ds4_usb[30] = 0x05u;
+    ds4_usb[31] = 0x04u;
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_DONGLE_24G;
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ds4_usb, sizeof(ds4_usb), VAR_INDEP_DUALSHOCK4, &r));
+    ASSERT_EQ_INT(1, r.asleep);
+    /* DS4 0BA0 connected (buf[31] bit2 == 0): lvl=5 -> 55% discharging */
+    ds4_usb[31] = 0x00u;
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_DONGLE_24G;
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ds4_usb, sizeof(ds4_usb), VAR_INDEP_DUALSHOCK4, &r));
+    ASSERT_EQ_INT(55, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    /* DS4 Bluetooth Report 0x11 (78B): status[0] at buf[32], lvl=10 (0x0A) -> 100% discharging */
+    uint8_t ds4_bt[78];
+    memset(ds4_bt, 0, sizeof(ds4_bt));
+    ds4_bt[0] = 0x11u;
+    ds4_bt[32] = 0x0Au;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ds4_bt, sizeof(ds4_bt), VAR_INDEP_DUALSHOCK4, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(OCTANS_CONN_BLUETOOTH, r.conn);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3268,6 +3380,7 @@ int main(void) {
     test_v1213_valkyrie_eweadn_rapoo();
     test_v1214_rapoo_gen1_ba_and_vgn_n75();
     test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k();
+    test_v1216_ps4_ps5_and_eweadn_x23();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

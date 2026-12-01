@@ -17,15 +17,15 @@
   ·
   <b>English</b>
   ·
-  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe"><b>Download (v1.2.15)</b></a>
+  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe"><b>Download (v1.2.16)</b></a>
   ·
-  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe">CN Mirror</a>
+  <a href="https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe">CN Mirror</a>
   ·
   <a href="#supported-brands--devices">Supported Devices</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe"><img alt="Download v1.2.15" src="https://img.shields.io/badge/download-v1.2.15-E05D44"></a>
+  <a href="https://github.com/s0ng1v/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe"><img alt="Download v1.2.16" src="https://img.shields.io/badge/download-v1.2.16-E05D44"></a>
   <a href="https://github.com/s0ng1v/Octans/releases"><img alt="Total Downloads" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/s0ng1v/Octans/badges/downloads-en.json"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-007EC6"></a>
   <img alt="Platform Windows 10/11" src="https://img.shields.io/badge/platform-Windows%2010%2F11-007EC6">
@@ -53,12 +53,12 @@
 
 ## Download & Install
 
-Download the installer **`Octans-Setup-v1.2.15.exe`** and double-click to install (supports silent startup at login and standard Windows uninstallation):
+Download the installer **`Octans-Setup-v1.2.16.exe`** and double-click to install (supports silent startup at login and standard Windows uninstallation):
 
 | Channel | Description | Link |
 |---|---|---|
-| **GitHub Releases (Recommended)** | Official global releases & version archive | [Download Octans-Setup-v1.2.15.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe) · [Releases Page](https://github.com/s0ng1v/Octans/releases/latest) |
-| **CN Mirror (AtomGit)** | High-speed direct download in Mainland China without login | [Download Octans-Setup-v1.2.15.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.15/Octans-Setup-v1.2.15.exe) · [All Releases](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
+| **GitHub Releases (Recommended)** | Official global releases & version archive | [Download Octans-Setup-v1.2.16.exe](https://github.com/s0ng1v/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe) · [Releases Page](https://github.com/s0ng1v/Octans/releases/latest) |
+| **CN Mirror (AtomGit)** | High-speed direct download in Mainland China without login | [Download Octans-Setup-v1.2.16.exe](https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.16/Octans-Setup-v1.2.16.exe) · [All Releases](https://atomgit.com/gcw_dkdsv0bD/Octans/releases) |
 
 > **Tips**:
 > 1. If Windows hides the newly installed tray icon inside the `^` overflow menu, drag it out to the taskbar once to keep it permanently visible.
@@ -86,7 +86,7 @@ Supports wireless mice, keyboards, headsets, and gamepads from **80+ mainstream 
 | **LEOBOG / AULA / WOB / Akko / MonsGeek** | LEOBOG Hi75C Pro / Hi98 Pro / Hi87 Pro / Hi8 / AMG65 keyboards and GM2 mice; AULA **HERO68 MINI Air / HERO 68 Air / HERO 75 Air 8K**, F75 / F87 / F87 Pro V2C / F99; WOB Rainy75 V2 / Zen65 / Rainy S1; Akko / MonsGeek tri-mode keyboards (including FUN60 Pro) |
 | **VALKYRIE / EWEADN / Darmoshark / Delux / Inphic / AJAZZ / Dareu / Redragon / ELECOM** | **VALKYRIE VK M3 Pro / M3 Lite / M3 / M1 / M2 / M5 / M7 Pro**; **EWEADN X23 Pro / S9 / H2**; Darmoshark M3 / M3S / M2 / M5 / N3 / N5; **Delux M800 Pro**; **Inphic In9 Pro / KP 8K**; AJAZZ AJ179 / AK820; Dareu A950 / A900; Redragon **M690 PRO** / M991 / M918; **ELECOM BlueLED**; **CROCIRIS X7 / DARKRIM SHADOW / Zebronics** |
 | **Machenike / ThundeRobot / INCOTT / Attack Shark / Bloody / Bytech 916** | Machenike L8 MAX, ThundeRobot ML9 mini / X7s Pro·Max·Ultra; INCOTT G23 / G24 / Ghero / Zero; Attack Shark X11 / X3 / **X3 Max** / X6 / R1; A4Tech Bloody SG5 Pro 8K; Bytech 916 tri-mode keyboards (RK R98Pro V2, VGN V98Pro V3 / V87 V2 / V108, GravaStar) |
-| **Controllers & Bluetooth Peripherals** | **Flydigi** Vader 3/4/5 Pro · Apex 3/4/5/6 · Direwolf 2, **GameSir Cyclone 2 / Nova 2 Lite**, **Beitong KP40D** (all direct 2.4G HID battery), **NVIDIA SHIELD**, **Amazon Luna**, **SInput (ProGCC etc.)**, Xbox / XInput ecosystem, 8BitDo, Sony DualSense / DualShock 4, Nintendo Switch Pro / Joy-Con, Steam Controller; plus most standard Bluetooth mice, keyboards, and headsets |
+| **Controllers & Bluetooth Peripherals** | **Flydigi** Vader 3/4/5 Pro · Apex 3/4/5/6 · Direwolf 2, **GameSir Cyclone 2 / Nova 2 Lite**, **Beitong KP40D** (all direct 2.4G HID battery), **Sony PlayStation DualSense / Edge (PS5 USB+BT) & DualShock 4 (PS4 USB+BT+Official Wireless Adapter)**, **NVIDIA SHIELD**, **Amazon Luna**, **SInput (ProGCC etc.)**, Xbox / XInput ecosystem, 8BitDo, Nintendo Switch Pro / Joy-Con, Steam Controller; plus most standard Bluetooth mice, keyboards, and headsets |
 
 See [docs/当前已支持外设清单.md](docs/当前已支持外设清单.md) for the detailed device list and hardware verification notes (in Chinese).
 
@@ -99,7 +99,7 @@ See [docs/当前已支持外设清单.md](docs/当前已支持外设清单.md) f
 ### Architecture & Lightweight Design
 
 - **Pure Native Zero-Dependency Stack**: C11 backend protocol engine with Win32 + Direct2D / DirectWrite lightweight software rendering (avoiding persistent D3D11/GPU module loading and unbinding IME from non-input windows); zero Electron / Chromium / WebView2 / .NET / `libstdc++` runtime dependencies.
-- **Tiny Footprint**: `Octans.exe` is only ~**400 KB** (strict 400 KB cap), and the standalone CLI `octans-cli.exe` is ~**168 KB**.
+- **Tiny Footprint**: `Octans.exe` is only ~**400 KB** (strict 400 KB cap), and the standalone CLI `octans-cli.exe` is ~**167 KB**.
 - **On-Demand Cleanup & Zero Static Network Imports**: Releases off-screen panel surfaces and trims working set when collapsed; zero static network DLL imports in PE tables (`winhttp.dll` and `bcrypt.dll` are dynamically loaded only during update checks/downloads and immediately unloaded afterward).
 
 ### Repository Layout
@@ -113,7 +113,7 @@ cli/        Standalone headless CLI tool (list --json, test-rule, probe --dump)
 include/    Stable C ABI headers and version definitions
 assets/     Octans brand visual assets and multi-DPI icons
 installer/  Inno Setup script and one-click packaging script
-tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1256 assertions)
+tests/      Unit tests covering protocol parsing, table lookup, deduplication & ABI (1303 assertions)
 ```
 
 ### Build from Source
@@ -121,10 +121,10 @@ tests/      Unit tests covering protocol parsing, table lookup, deduplication & 
 Requires Windows 10/11 and the LLVM-MinGW (UCRT) toolchain (plus Inno Setup 6 for packaging):
 
 ```powershell
-# Build CLI, run all 1256 unit tests, and build build\Octans.exe
+# Build CLI, run all 1303 unit tests, and build build\Octans.exe
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-# Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.15.exe)
+# Build and package the Windows installer (outputs dist\Octans-Setup-v1.2.16.exe)
 powershell -ExecutionPolicy Bypass -File .\installer\package.ps1
 
 # Build and launch the hardware-free UI preview demo
