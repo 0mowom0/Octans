@@ -232,17 +232,22 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
         }
     }
 
-    for (size_t i = 0; i < eng->iface_count && rcount < 64; ++i) {
+    /* Two-pass scan: exact-PID entries first across all interfaces so a sibling collection
+     * never receives an unrelated wildcard probe before the device's real interface matches. */
+    for (int pass = 0; pass < 2 && rcount < 64; ++pass) {
+      for (size_t i = 0; i < eng->iface_count && rcount < 64; ++i) {
         const octans_hid_info_t *info = &eng->ifaces[i];
         if (info->vid == 0u || group_hit[i]) continue;
 
         for (size_t p = 0; p < g_protocols_count && rcount < 64; ++p) {
+            int is_wild = (octans_dec16(g_protocols[p].pid, 2u) == 0xFFFFu);
+            if (is_wild != pass) continue;
             if (!octans_proto_matches_iface(&g_protocols[p], info)) continue;
             octans_proto_reading_t r;
             if (octans_proto_query_iface_ex(&g_protocols[p], info, eng->ifaces, eng->iface_count,
                                             eng->cfg.passive_listen_ms, eng->cfg.debug_log, &r)) {
                 /* Refine mouse/keyboard kind on generic wildcard rows using sibling HID collections & product string */
-                if (octans_dec16(g_protocols[p].pid, 2u) == 0xFFFFu &&
+                if (is_wild &&
                     (r.kind == OCTANS_DEV_MOUSE || r.kind == OCTANS_DEV_KEYBOARD ||
                      r.kind == OCTANS_DEV_UNKNOWN || r.kind == OCTANS_DEV_OTHER)) {
                     octans_device_kind_t inferred = octans_infer_kind_from_group(info, eng->ifaces, eng->iface_count);
@@ -275,6 +280,7 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
                 break;
             }
         }
+      }
     }
 
     /* Mark all collections of any hit ROG OMNI receiver so broad_scan skips its pair-list col */

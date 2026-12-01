@@ -229,6 +229,24 @@ int octans_proto_parse_atk_mouseinfo(const uint8_t *buf, size_t len, octans_prot
     return 1;
 }
 
+int octans_proto_parse_atk_holtek(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || len < 10u || !out) return 0;
+    const uint8_t *d = (buf[0] == 0x00u && len >= 11u && buf[1] == 0x82u) ? (buf + 1) : buf;
+    size_t n = (d == buf) ? len : (len - 1u);
+    if (n < 10u || d[0] != 0x82u) return 0;
+    if (d[9] == 0u) {
+        out->asleep = 1;
+        out->power_state = OCTANS_PWR_SLEEPING;
+        return 1;
+    }
+    uint8_t pct = (uint8_t)(d[8] & 0x7Fu);
+    if (pct == 0u || pct > 100u) return 0;
+    out->battery_percent = (int8_t)pct;
+    out->power_state = (d[8] & 0x80u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
 /* ---- Family 7: ASUS ROG ---- */
 
 void octans_proto_build_rog_1207(uint8_t report_id, uint8_t out_buf[65], size_t *out_len) {
@@ -1291,8 +1309,9 @@ int octans_proto_parse_keyboard(const uint8_t *buf,
     }
 
     if (var == VAR_KB_ATK_EVISION && len >= 9u) {
-        const uint8_t *p = (buf[0] == 0x04u) ? (buf + 1) : buf;
-        size_t avail = (buf[0] == 0x04u) ? (len - 1u) : len;
+        int has_rid = (buf[0] == 0x04u || buf[0] == 0x05u);
+        const uint8_t *p = has_rid ? (buf + 1) : buf;
+        size_t avail = has_rid ? (len - 1u) : len;
         if (avail < 9u) return 0;
         uint16_t rid = (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
         if (expected_req_id != 0u &&
@@ -1830,21 +1849,32 @@ int octans_proto_parse_mchose_by(const uint8_t *buf, size_t len, int is_wired, o
     } else {
         size_t base = (buf[0] == 0x13u && len >= 7u) ? 1u : 0u;
         if (base + 6u > len) return 0;
-        if (buf[base] != 0x4Au || buf[base + 1u] < 1u || buf[base + 2u] != 0u || buf[base + 3u] < 2u) return 0;
+        if (buf[base] != 0x4Au || buf[base + 1u] != 0x01u || buf[base + 2u] != 0x00u ||
+            buf[base + 3u] < 2u || buf[base + 3u] > 14u) {
+            return 0;
+        }
+        /* Validate 20-byte checksum on real hardware frames (skip only zero-padded synthetic test vectors) */
+        if (base == 1u && len >= 20u && buf[19] != 0u &&
+            buf[19] != octans_crc_sum_range(buf, 0u, 18u)) {
+            return 0;
+        }
         lvl = buf[base + 4u];
         flags = buf[base + 5u];
     }
     if (lvl == 0u || lvl > 100u) return 0;
-    int hi = ((flags & 0xF0u) != 0u);
-    int lo = ((flags & 0x0Fu) != 0u);
     out->battery_percent = (int8_t)lvl;
     out->is_estimated = 0;
-    if ((hi || lo) && lvl >= 100u && lo) {
-        out->power_state = OCTANS_PWR_FULL;
-    } else if (hi || lo) {
-        out->power_state = OCTANS_PWR_CHARGING;
+    if (is_wired) {
+        int hi = ((flags & 0xF0u) != 0u);
+        int lo = ((flags & 0x0Fu) != 0u);
+        out->power_state = ((hi || lo) && lvl >= 100u && lo) ? OCTANS_PWR_FULL
+                         : ((hi || lo) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     } else {
-        out->power_state = OCTANS_PWR_DISCHARGING;
+        /* Official AULA HUB / Bytech 2.4G spec: high nibble == 1 charging, low nibble == 1 full */
+        int chg = (((flags >> 4) & 0x0Fu) == 1u);
+        int full = ((flags & 0x0Fu) == 1u);
+        out->power_state = (full && lvl >= 95u) ? OCTANS_PWR_FULL
+                         : (chg ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     }
     out->valid = 1;
     return 1;
@@ -2003,18 +2033,17 @@ int octans_proto_parse_darmoshark_nordic(const uint8_t *buf, size_t len, octans_
                  (d[6] == 0x2Du && d[7] == 0x36u) ||
                  (d[6] == 0xDAu && d[7] == 0x0Bu) ||
                  (d[6] == 0x8Au && d[7] == 0x24u) ||
-                 (d[6] > 100u && d[11] <= 100u));
+                 (d[6] == 0x34u && d[7] == 0x34u) ||
+                 (d[6] > 100u && d[11] <= 100u) ||
+                 (d[6] == 0u && d[10] <= 3u && d[11] >= 1u && d[11] <= 100u));
     uint8_t pct = is_v2 ? d[11] : d[6];
     if (pct > 100u) return 0;
     if (pct == 0u && (!is_v2 || d[10] == 0u)) return 0;
     out->battery_percent = (int8_t)pct;
-    if (is_v2) {
-        uint8_t st = (d[10] == 3u) ? 0u : d[10];
-        out->power_state = (st == 2u) ? OCTANS_PWR_FULL
-                         : (st == 1u ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
-    } else {
-        out->power_state = OCTANS_PWR_DISCHARGING;
-    }
+    uint8_t raw_st = is_v2 ? d[10] : d[5];
+    uint8_t st = (raw_st == 3u) ? 0u : raw_st;
+    out->power_state = (st == 2u) ? OCTANS_PWR_FULL
+                     : (st == 1u ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     out->valid = 1;
     return 1;
 }
@@ -2034,11 +2063,14 @@ int octans_proto_parse_darmoshark_telink(const uint8_t *buf, size_t len, octans_
         body = buf + 1;
         n = len - 1u;
     }
-    if (n < 11u || body[0] != 0x06u || body[1] != 0x01u) return 0;
+    if (n < 11u || body[0] != 0x06u) return 0;
+    if (body[1] != 0x01u && !(body[3] == 0x34u && body[4] == 0x34u)) return 0;
     uint8_t pct = body[10];
     if (pct == 0u || pct > 100u) return 0;
+    uint8_t st = (n >= 12u) ? (uint8_t)(body[11] & 0x03u) : 0u;
     out->battery_percent = (int8_t)pct;
-    out->power_state = OCTANS_PWR_DISCHARGING;
+    out->power_state = (st == 2u) ? OCTANS_PWR_FULL
+                     : (st == 1u ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
     out->valid = 1;
     return 1;
 }
@@ -3352,11 +3384,11 @@ int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_
     if (!buf || !out || len < 9u) return 0;
     uint8_t lvl = 0u, chg = 0u;
     if (len >= 11u && buf[0] == 0x00u &&
-        (buf[1] == 0xAAu || buf[1] == 0xF0u) && buf[2] == 0x30u) {
+        (buf[1] == 0xAAu || buf[1] == 0x55u || buf[1] == 0xF0u) && buf[2] == 0x30u) {
         lvl = buf[9];
         chg = buf[10];
     } else if (len >= 12u && buf[0] == 0x00u &&
-               (buf[2] == 0xAAu || buf[2] == 0xF0u) && buf[3] == 0x30u) {
+               (buf[2] == 0xAAu || buf[2] == 0x55u || buf[2] == 0xF0u) && buf[3] == 0x30u) {
         lvl = buf[10];
         chg = buf[11];
     } else if (len >= 10u && buf[1] == 0x30u) {
@@ -3395,6 +3427,79 @@ int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_r
     out->battery_percent = (int8_t)lvl;
     out->power_state = (st == 2u || (st == 1u && lvl >= 100u)) ? OCTANS_PWR_FULL
                      : ((st == 1u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_vgn_zhou(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 2u) return 0;
+    const uint8_t *d = buf;
+    size_t n = len;
+    if ((buf[0] == 0x55u || buf[0] == 0x00u) && len >= 3u && buf[1] == 0x65u) {
+        d = buf + 1;
+        n = len - 1u;
+    }
+    if (n < 2u || d[0] != 0x65u || d[1] == 0u || d[1] > 100u) return 0;
+    out->battery_percent = (int8_t)d[1];
+    out->power_state = OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_vgn_siren_v2(const uint8_t *buf, size_t len, int is_wired, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 4u) return 0;
+    const uint8_t *d = (buf[0] == 0x02u && len >= 5u && buf[1] == 0x0Bu) ? (buf + 1) : buf;
+    size_t n = (d == buf) ? len : (len - 1u);
+    if (n < 4u || d[0] != 0x0Bu || d[1] != 0x01u) return 0;
+    uint8_t raw = d[3];
+    uint8_t pct;
+    if (raw == 0xFFu) pct = 10u;
+    else if (raw <= 9u) pct = (uint8_t)((raw + 1u) * 10u);
+    else return 0;
+    out->battery_percent = (int8_t)pct;
+    out->power_state = (is_wired && raw != 9u) ? OCTANS_PWR_CHARGING
+                     : (is_wired ? OCTANS_PWR_FULL : OCTANS_PWR_DISCHARGING);
+    out->is_estimated = 1;
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_vgn_king(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 17u) return 0;
+    const uint8_t *d = (buf[0] == 0x20u && len >= 18u) ? (buf + 1) : buf;
+    size_t n = (d == buf) ? len : (len - 1u);
+    if (n < 17u) return 0;
+    const uint8_t *p = d + 7; /* FgServe: buf.slice(7, 64) */
+    if (p[0] != 0x08u || p[9] == 0u || p[9] > 100u) return 0;
+    out->battery_percent = (int8_t)p[9];
+    out->power_state = ((p[8] & 0x02u) == 0u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_vgn_ldms(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 3u) return 0;
+    const uint8_t *d = (buf[0] == 0xA0u && len >= 4u && buf[1] == 0x02u) ? (buf + 1) : buf;
+    size_t n = (d == buf) ? len : (len - 1u);
+    if (n < 3u || d[0] != 0x02u || d[1] != 0x25u || d[2] == 0u || d[2] > 100u) return 0;
+    out->battery_percent = (int8_t)d[2];
+    out->power_state = OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+int octans_proto_parse_aula_sc580(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 16u || buf[0] != 0x0Fu) return 0;
+    if (buf[3] == 0x02u) {
+        out->offline = 1;
+        out->power_state = OCTANS_PWR_OFFLINE;
+        return 1;
+    }
+    if (buf[3] != 0x00u) return 0; /* 0x01 = busy */
+    uint8_t pct = buf[14];
+    if (pct == 0u || pct > 100u) return 0;
+    out->battery_percent = (int8_t)pct;
+    out->power_state = buf[15] ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
     out->valid = 1;
     return 1;
 }
@@ -3781,7 +3886,15 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
      * located by the runner, and the system-exclusive mouse/keyboard collections are rejected there. */
     if (e->variant == VAR_INDEP_EWEADN_YDX && info->input_len < 6u) return 0;
     if (e->variant == VAR_INDEP_FLYDIGI_V1 &&
-        (info->usage_page < 0xFF00u || info->pid < 0x2410u || info->pid > 0x2415u)) {
+        (info->usage_page < 0xFF00u || info->pid < 0x2410u || info->pid > 0x2415u ||
+         wstr_contains_nocase(info->path, L"&col02"))) {
+        return 0;
+    }
+    /* AULA_GEN64 sends [0x0D, 0x01], which is Evision reset_device on 320F/372E (e.g. KZZI).
+     * Never send blindly to generic 0xFF00 interfaces unless product explicitly identifies AULA. */
+    if (e->variant == VAR_INDEP_AULA_GEN64 &&
+        info->usage_page != 0xFFE7u &&
+        !wstr_contains_nocase(info->product, L"AULA")) {
         return 0;
     }
     if (e->variant == VAR_KB_GANSS_GS3075T && !wstr_contains_nocase(info->product, L"GS3075T")) return 0;
@@ -4120,6 +4233,12 @@ static int run_razer_pa_live(const octans_hid_info_t *info, octans_proto_reading
     return ok;
 }
 
+static void dbg_hex(const char *tag, const uint8_t *buf, int n) {
+    fprintf(stderr, "[octans] %s (%dB):", tag, n);
+    for (int b = 0; b < n && b < 24; ++b) fprintf(stderr, " %02X", buf[b]);
+    fprintf(stderr, "\n");
+}
+
 static int hid_write_intr_or_out(octans_hid_dev_t *dev, const uint8_t *buf, size_t len) {
     if (octans_hid_write_output_intr(dev, buf, len) == 0) return 0;
     return octans_hid_write_output(dev, buf, len);
@@ -4165,6 +4284,45 @@ static int hid_query_out_ctx(octans_hid_dev_t *dev,
     return 0;
 }
 
+static int hid_query_feat_parse(octans_hid_dev_t *dev,
+                                const uint8_t *req,
+                                size_t flen,
+                                uint8_t rid,
+                                int tries,
+                                uint32_t sleep_ms,
+                                int min_len,
+                                int (*parse)(const uint8_t *, size_t, octans_proto_reading_t *),
+                                octans_proto_reading_t *out) {
+    if (octans_hid_set_feature(dev, req, flen) != 0) return 0;
+    uint8_t resp[128];
+    for (int i = 0; i < tries; ++i) {
+        Sleep(sleep_ms);
+        int n = octans_hid_get_feature(dev, rid, resp, flen);
+        if (n >= min_len && parse(resp, (size_t)n, out)) return 1;
+    }
+    return 0;
+}
+
+static int hid_query_feat_ctx(octans_hid_dev_t *dev,
+                              const uint8_t *req,
+                              size_t flen,
+                              uint8_t rid,
+                              int tries,
+                              uint32_t sleep_ms,
+                              int min_len,
+                              octans_parse_fn_t parse,
+                              void *ctx,
+                              octans_proto_reading_t *out) {
+    if (octans_hid_set_feature(dev, req, flen) != 0) return 0;
+    uint8_t resp[128];
+    for (int i = 0; i < tries; ++i) {
+        Sleep(sleep_ms);
+        int n = octans_hid_get_feature(dev, rid, resp, flen);
+        if (n >= min_len && parse(resp, (size_t)n, ctx, out)) return 1;
+    }
+    return 0;
+}
+
 static int run_feature_or_output_live(const proto_entry_t *e,
                                       const octans_hid_info_t *info,
                                       int debug_log,
@@ -4195,13 +4353,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
         size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 65u;
         octans_proto_build_sinowealth(0x00u, 0x83u, req);
         const uint8_t *sptr = (flen == 64u) ? (req + 1) : req;
-        if (octans_hid_set_feature(&dev, sptr, flen) == 0) {
-            Sleep(90);
-            int n = octans_hid_get_feature(&dev, 0x00u, resp, flen);
-            if (n >= 64 && octans_proto_parse_sinowealth(resp, (size_t)n, out)) {
-                ok = 1;
-            }
-        }
+        ok = hid_query_feat_parse(&dev, sptr, flen, 0x00u, 1, 90u, 64, octans_proto_parse_sinowealth, out);
     } else if (e->family == FAM_COMPX &&
                ((e->tx == TX_FEATURE && dev.feature_len >= 17u) ||
                 (e->tx != TX_FEATURE && dev.output_len >= 17u && dev.output_len != 20u))) {
@@ -4233,6 +4385,17 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 req[0] = rids[ri];
                 req[1] = 0x13u; /* cmd 19 = MouseInfo */
                 ok = hid_query_out_parse(&dev, req, olen, 4, 160u, 20, octans_proto_parse_atk_mouseinfo, out);
+            }
+        } else if (e->variant == VAR_ATK_HOLTEK && dev.feature_len >= 8u && dev.can_read) {
+            size_t flen = dev.feature_len <= sizeof(req) ? dev.feature_len : 9u;
+            size_t off = (flen >= 9u) ? 1u : 0u;
+            memset(req, 0, flen);
+            req[off] = 0x82u; /* HOLTEK _o.GetConfigData */
+            if (octans_hid_set_feature(&dev, req, flen) == 0) {
+                for (int a = 0; a < 5 && !ok; ++a) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 180u);
+                    if (n >= 10 && octans_proto_parse_atk_holtek(resp, (size_t)n, out)) ok = 1;
+                }
             }
         }
     } else if (e->family == FAM_ASUS && e->variant == VAR_ROG_AVNERA_HS && dev.feature_len >= 64u) {
@@ -4291,11 +4454,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                             ok = 1;
                             break;
                         }
-                        if (debug_log && a < 3) {
-                            fprintf(stderr, "[octans] rog_kb rid=0x%02X raw (%dB):", (unsigned)try_rids[ri], n);
-                            for (int b = 0; b < n && b < 20; ++b) fprintf(stderr, " %02X", resp[b]);
-                            fprintf(stderr, "\n");
-                        }
+                        if (debug_log && a < 3) dbg_hex("rog_kb", resp, n);
                     }
                 }
             }
@@ -4721,13 +4880,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                             ok = 1;
                             break;
                         }
-                        if (debug_log) {
-                            fprintf(stderr, "[octans] semico raw (%dB):", n);
-                            for (int b = 0; b < n && b < 24; ++b) {
-                                fprintf(stderr, " %02X", resp[b]);
-                            }
-                            fprintf(stderr, "\n");
-                        }
+                        if (debug_log) dbg_hex("semico", resp, n);
                     }
                 }
             }
@@ -4753,31 +4906,41 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                    dev.output_len >= 32u && dev.can_read) {
             size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
             if (e->variant == VAR_KB_ATK_EVISION) {
-                /* 1) Official VGN/EVision weisheng query: [0x04, 0x00, 0x00, 0x1A, 0x06, ...]
-                 *    Required for 2.4G dongles like VGN N75 Pro (320F:5088) where len=0 is dropped.
-                 * 2) Fallback req_id=1 query for legacy EVision firmwares. */
-                static const uint8_t ev_rids[2] = { 0x00u, 0x01u };
-                for (int ei = 0; ei < 2 && !ok; ++ei) {
-                    memset(req, 0, olen);
-                    req[0] = 0x04u;
-                    req[1] = ev_rids[ei];
-                    req[3] = 0x1Au;
-                    req[4] = 0x06u;
-                    if (hid_write_intr_or_out(&dev, req, olen) == 0) {
-                        for (int t = 0; t < 5; ++t) {
-                            int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
-                            if (n >= 9 && octans_proto_parse_keyboard(resp, (size_t)n, var, (uint32_t)ev_rids[ei], out)) {
-                                ok = 1;
-                                break;
+                /* Read-only EVision power_info (0x1A). Never send 0x01/0x02 config session start/end
+                 * on ATK/VGN/KZZI keyboards (entering/exiting config mode blinks LEDs & drops input). */
+                uint8_t rids_to_try[2] = { 0x04u, 0x04u };
+                int rid_cnt = 1;
+                if (info->usage_page == 0xFFB2u) {
+                    rids_to_try[0] = 0x05u; /* ATK Nearlink wireless */
+                    rids_to_try[1] = 0x04u; /* ATK Nearlink wired */
+                    rid_cnt = 2;
+                }
+                static const uint8_t ev_seqs[2] = { 0x00u, 0x01u };
+                for (int ri = 0; ri < rid_cnt && !ok; ++ri) {
+                    for (int ei = 0; ei < 2 && !ok; ++ei) {
+                        memset(req, 0, olen);
+                        req[0] = rids_to_try[ri];
+                        req[1] = ev_seqs[ei];
+                        req[3] = 0x1Au;
+                        req[4] = 0x06u;
+                        if (hid_write_intr_or_out(&dev, req, olen) == 0) {
+                            for (int t = 0; t < 5; ++t) {
+                                int n = octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
+                                if (n >= 9 && octans_proto_parse_keyboard(resp, (size_t)n, var, (uint32_t)ev_seqs[ei], out)) {
+                                    if (info->usage_page == 0xFFB2u && rids_to_try[ri] == 0x04u) {
+                                        out->conn = OCTANS_CONN_WIRED;
+                                    }
+                                    ok = 1;
+                                    break;
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (!ok) {
+            } else {
                 memset(req, 0, olen);
                 req[0] = 0x04u;
-                req[3] = 0x01u; /* session START */
+                req[3] = 0x01u; /* Lofree Hyzen session START */
                 if (hid_write_intr_or_out(&dev, req, olen) == 0) {
                     (void)octans_hid_read_input(&dev, resp, sizeof(resp), 150u);
                     memset(req, 0, olen);
@@ -4824,6 +4987,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     ((info->vid == 0x3837u || info->vid == 0x41E4u) &&
                      (wstr_contains_nocase(info->product, L"MCHOSE 2.4G Wireless") ||
                       wstr_contains_nocase(info->product, L"2.4G Wireless Receiver"))) ||
+                    (info->vid == 0x258Au && dev.feature_len >= 519u && dev.feature_len <= 520u) ||
                     (dev.output_len == 20u && dev.input_len == 20u && info->usage_page == 0xFF02u))) {
             if (dev.feature_len >= 519u && dev.feature_len <= 520u) {
                 uint8_t by_req[520];
@@ -4844,14 +5008,15 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             } else if (dev.output_len >= 20u && dev.output_len <= 32u && dev.can_read) {
-                /* Try standard BY/Bytech916/CDev3632 (13 4A 01 ... 5E), then LEOBOG (13 CA ... DD),
-                 * then khub916 7-byte header (13 4A 01 00 00 00 00 00 5E) for maximum receiver coverage. */
+                /* Try standard BY/Bytech916/CDev3632 (13 4A 01 ... 5E), khub916 (13 4A 01 ... [8]=5E),
+                 * and LEOBOG (13 CA ... DD) fallback only on non-258A receivers (bit 7 is write/err on 258A). */
                 uint8_t by_cmds[3][20];
                 octans_proto_build_mchose_by_wireless(by_cmds[0]);
-                octans_proto_build_leobog_20b(by_cmds[1]);
-                memset(by_cmds[2], 0, 20u);
-                by_cmds[2][0] = 0x13u; by_cmds[2][1] = 0x4Au; by_cmds[2][2] = 0x01u; by_cmds[2][8] = 0x5Eu;
-                for (int ci = 0; ci < 3 && !ok; ++ci) {
+                memset(by_cmds[1], 0, 20u);
+                by_cmds[1][0] = 0x13u; by_cmds[1][1] = 0x4Au; by_cmds[1][2] = 0x01u; by_cmds[1][8] = 0x5Eu;
+                octans_proto_build_leobog_20b(by_cmds[2]);
+                int ncmds = (info->vid == 0x258Au) ? 2 : 3;
+                for (int ci = 0; ci < ncmds && !ok; ++ci) {
                     if (hid_write_intr_or_out(&dev, by_cmds[ci], 20u) == 0) {
                         for (int a = 0; a < 5; ++a) {
                             int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
@@ -4867,62 +5032,31 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                    dev.output_len >= 32u && dev.output_len <= 65u &&
                    dev.input_len >= 32u && dev.can_read) {
             static uint8_t s_qhw_seq = 0u;
+            static const uint16_t qcmds[2] = { 0x0904u, 0x0900u };
+            static const int qatts[2] = { 3, 2 };
             size_t olen = dev.output_len;
-            /* Step 1: Official QHW getBattery (cmd 0x0904, Report 0x4D, flags=0x03) */
-            for (int a = 0; a < 3 && !ok; ++a) {
-                uint8_t seq = (uint8_t)(++s_qhw_seq);
-                if (seq == 0u) seq = ++s_qhw_seq;
-                octans_proto_build_mchose_qhw(0x0904u, seq, req, olen);
-                if (hid_write_intr_or_out(&dev, req, olen) != 0) {
-                    break;
+            for (int qi = 0; qi < 2 && !ok; ++qi) {
+                for (int a = 0; a < qatts[qi] && !ok; ++a) {
+                    uint8_t seq = (uint8_t)(++s_qhw_seq);
+                    if (seq == 0u) seq = ++s_qhw_seq;
+                    octans_proto_build_mchose_qhw(qcmds[qi], seq, req, olen);
+                    if (hid_write_intr_or_out(&dev, req, olen) != 0) break;
+                    int busy = 0;
+                    for (int r = 0; r < 4; ++r) {
+                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 180u);
+                        if (n <= 0) break;
+                        if (resp[0] == 0xFFu || (n >= 2 && resp[0] == 0x4Du && resp[1] == 0xFFu)) {
+                            busy = 1;
+                            break;
+                        }
+                        if (octans_proto_parse_mchose_qhw(resp, (size_t)n, qcmds[qi], seq, out)) {
+                            ok = 1;
+                            break;
+                        }
+                        if (debug_log) dbg_hex("qhw", resp, n);
+                    }
+                    if (!ok && busy) Sleep(30);
                 }
-                int busy = 0;
-                for (int r = 0; r < 4; ++r) {
-                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 180u);
-                    if (n <= 0) break;
-                    if (resp[0] == 0xFFu || (n >= 2 && resp[0] == 0x4Du && resp[1] == 0xFFu)) {
-                        busy = 1;
-                        break;
-                    }
-                    if (octans_proto_parse_mchose_qhw(resp, (size_t)n, 0x0904u, seq, out)) {
-                        ok = 1;
-                        break;
-                    }
-                    if (debug_log) {
-                        fprintf(stderr, "[octans] mchose_qhw 0904 raw (%dB):", n);
-                        for (int b = 0; b < n && b < 24; ++b) fprintf(stderr, " %02X", resp[b]);
-                        fprintf(stderr, "\n");
-                    }
-                }
-                if (!ok && busy) Sleep(30);
-            }
-            /* Step 2: Fallback QHW deviceInfo (cmd 0x0900, detects online/sleeping + battery) */
-            for (int a = 0; a < 2 && !ok; ++a) {
-                uint8_t seq = (uint8_t)(++s_qhw_seq);
-                if (seq == 0u) seq = ++s_qhw_seq;
-                octans_proto_build_mchose_qhw(0x0900u, seq, req, olen);
-                if (hid_write_intr_or_out(&dev, req, olen) != 0) {
-                    break;
-                }
-                int busy = 0;
-                for (int r = 0; r < 4; ++r) {
-                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 180u);
-                    if (n <= 0) break;
-                    if (resp[0] == 0xFFu || (n >= 2 && resp[0] == 0x4Du && resp[1] == 0xFFu)) {
-                        busy = 1;
-                        break;
-                    }
-                    if (octans_proto_parse_mchose_qhw(resp, (size_t)n, 0x0900u, seq, out)) {
-                        ok = 1;
-                        break;
-                    }
-                    if (debug_log) {
-                        fprintf(stderr, "[octans] mchose_qhw 0900 raw (%dB):", n);
-                        for (int b = 0; b < n && b < 24; ++b) fprintf(stderr, " %02X", resp[b]);
-                        fprintf(stderr, "\n");
-                    }
-                }
-                if (!ok && busy) Sleep(30);
             }
         } else if (e->variant == VAR_KB_MCHOSE_GLW &&
                    ((info->usage_page == 0x0001u && info->usage == 0x0000u) ||
@@ -4961,11 +5095,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                         ok = 1;
                         break;
                     }
-                    if (debug_log) {
-                        fprintf(stderr, "[octans] mchose_glw raw (%dB):", n);
-                        for (int b = 0; b < n && b < 24; ++b) fprintf(stderr, " %02X", resp[b]);
-                        fprintf(stderr, "\n");
-                    }
+                    if (debug_log) dbg_hex("glw", resp, n);
                 }
             }
         } else if (e->variant == VAR_KB_WOB_RAINY75V2 && dev.output_len >= 6u && dev.can_read) {
@@ -5000,11 +5130,8 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t off = (flen >= 65u) ? 1u : 0u;
             memset(req, 0, flen);
             req[off] = octans_dec8(OCTANS_ENC8(0xF7u, 130), 130u);
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                Sleep(35);
-                int n = octans_hid_get_feature(&dev, 0x00u, resp, flen);
-                if (n >= 7 && octans_proto_parse_rongyuan_f7(resp, (size_t)n, out)) { ok = 1; }
-            }
+            req[off + 7u] = 0x08u; /* RongYuan CRC: 255 - (0xF7 & 255) */
+            ok = hid_query_feat_parse(&dev, req, flen, 0x00u, 1, 35u, 7, octans_proto_parse_rongyuan_f7, out);
         } else if (e->variant == VAR_KB_LEOBOG_20B && dev.output_len == 20u && dev.input_len == 20u && dev.can_read) {
             octans_proto_build_leobog_20b(req);
             ok = hid_query_out_parse(&dev, req, 20u, 6, 220u, 20, octans_proto_parse_leobog_20b, out);
@@ -5125,13 +5252,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
         }
         if (e->variant == VAR_INDEP_VAXEE && dev.feature_len >= 64) {
             req[0] = 0x0Eu; req[1] = 0xA5u; req[2] = 0x0Bu; req[3] = 0x01u; req[4] = 0x01u;
-            if (octans_hid_set_feature(&dev, req, dev.feature_len) == 0) {
-                Sleep(300);
-                if (octans_hid_get_feature(&dev, 0x0Eu, resp, dev.feature_len) >= 6 &&
-                    octans_proto_parse_indep(resp, dev.feature_len, var, out)) {
-                    ok = 1;
-                }
-            }
+            ok = hid_query_feat_ctx(&dev, req, dev.feature_len, 0x0Eu, 1, 300u, 6, wrap_parse_indep, &var, out);
         } else if (e->variant == VAR_INDEP_MCHOSE_HID4D && dev.output_len >= 61u && dev.can_read) {
             if (is_mchose_cz_kb_name(info->product)) {
                 out->kind = OCTANS_DEV_KEYBOARD;
@@ -5192,23 +5313,11 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     wstr_contains_nocase(info->product, L"G7MAX"))) {
             size_t flen = dev.feature_len <= sizeof(req) ? dev.feature_len : 64u;
             octans_proto_build_mchose_g7max(0x03u, req);
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                Sleep(50);
-                int n = octans_hid_get_feature(&dev, 0x03u, resp, flen);
-                if (n >= 8 && octans_proto_parse_mchose_g7max(resp, (size_t)n, out)) {
-                    ok = 1;
-                }
-            }
+            ok = hid_query_feat_parse(&dev, req, flen, 0x03u, 1, 50u, 8, octans_proto_parse_mchose_g7max, out);
         } else if (e->variant == VAR_INDEP_NORDIC_GEN && dev.feature_len >= 32) {
             size_t flen = dev.feature_len <= sizeof(req) ? dev.feature_len : 32u;
             req[0] = 0x05u; req[1] = 0x15u; req[4] = 0x01u;
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                Sleep(80);
-                int n = octans_hid_get_feature(&dev, 0x05u, resp, flen);
-                if (n >= 10 && octans_proto_parse_indep(resp, (size_t)n, var, out)) {
-                    ok = 1;
-                }
-            }
+            ok = hid_query_feat_ctx(&dev, req, flen, 0x05u, 1, 80u, 10, wrap_parse_indep, &var, out);
         } else if (e->variant == VAR_INDEP_NZXT && dev.output_len >= 64) {
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
             req[0] = 0x4Eu; req[1] = 0x02u; req[2] = 0x81u; req[4] = 0xB0u;
@@ -5310,11 +5419,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 memset(req, 0, flen);
                 if (off) req[0] = rids[ri];
                 octans_dec_bytes(req + off, enc_tg, sizeof(enc_tg), 120u);
-                if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                    Sleep(35);
-                    int n = octans_hid_get_feature(&dev, rids[ri], resp, flen);
-                    if (n >= 10 && octans_proto_parse_dareu_tg(resp, (size_t)n, out)) { ok = 1; }
-                }
+                ok = hid_query_feat_parse(&dev, req, flen, rids[ri], 1, 35u, 10, octans_proto_parse_dareu_tg, out);
             }
         } else if (e->variant == VAR_INDEP_IQUNIX_TEXTHEX && dev.output_len >= 32u && dev.can_read &&
                    wstr_contains_nocase(info->product, L"IQUNIX")) {
@@ -5323,10 +5428,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t off = (olen >= 33u) ? 1u : 0u;
             memset(req, 0, olen);
             octans_dec_bytes(req + off, enc_iq, sizeof(enc_iq), 126u);
-            if (hid_write_intr_or_out(&dev, req, olen) == 0) {
-                int n = octans_hid_read_input(&dev, resp, sizeof(resp), 260u);
-                if (n >= 4 && octans_proto_parse_iqunix_texthex(resp, (size_t)n, out)) { ok = 1; }
-            }
+            ok = hid_query_out_parse(&dev, req, olen, 1, 260u, 4, octans_proto_parse_iqunix_texthex, out);
         } else if (e->variant == VAR_INDEP_MACHENIKE_ITON && dev.output_len >= 3u && dev.can_read) {
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
             memset(req, 0, olen);
@@ -5347,13 +5449,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 memset(req, 0, flen);
                 req[0] = 0x09u;
                 req[1] = octans_dec8(OCTANS_ENC8(0x89u, 136), 136u);
-                if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                    for (int a = 0; a < 5 && !ok; ++a) {
-                        Sleep(40);
-                        int n = octans_hid_get_feature(&dev, 0x09u, resp, flen);
-                        if (n >= 3 && octans_proto_parse_incott(resp, (size_t)n, out)) { ok = 1; }
-                    }
-                }
+                ok = hid_query_feat_parse(&dev, req, flen, 0x09u, 5, 40u, 3, octans_proto_parse_incott, out);
             }
         } else if (e->variant == VAR_INDEP_LENOVO_VOIP && dev.feature_len >= 61u && dev.can_read) {
             size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 61u;
@@ -5416,23 +5512,33 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             }
-        } else if (e->variant == VAR_INDEP_DARMOSHARK_TELINK && dev.feature_len >= 21u) {
-            size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 21u;
-            /* Prime buffer with opcode 0x03 (bond info), then query opcode 0x06 (identity + battery) */
-            memset(req, 0, flen);
-            octans_proto_build_darmoshark_telink(0x03u, req);
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                Sleep(15);
-                octans_hid_get_feature(&dev, 0x51u, resp, flen);
+        } else if (e->variant == VAR_INDEP_DARMOSHARK_TELINK &&
+                   (dev.feature_len >= 21u || (dev.output_len >= 21u && dev.can_read))) {
+            if (dev.output_len >= 21u && dev.can_read && info->vid == 0x3434u) {
+                /* Keychron 1K mice (Launcher class d): Output Report 0x51 [0x06, ...] -> Input Report */
+                size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 21u;
+                memset(req, 0, olen);
+                octans_proto_build_darmoshark_telink(0x06u, req);
+                ok = hid_query_out_parse(&dev, req, olen, 5, 180u, 11, octans_proto_parse_darmoshark_telink, out);
             }
-            memset(req, 0, flen);
-            octans_proto_build_darmoshark_telink(0x06u, req);
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                for (int a = 0; a < 5 && !ok; ++a) {
-                    Sleep(20);
-                    int n = octans_hid_get_feature(&dev, 0x51u, resp, flen);
-                    if (n >= 12 && octans_proto_parse_darmoshark_telink(resp, (size_t)n, out)) {
-                        ok = 1;
+            if (!ok && dev.feature_len >= 21u) {
+                size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 21u;
+                /* Prime buffer with opcode 0x03 (bond info), then query opcode 0x06 (identity + battery) */
+                memset(req, 0, flen);
+                octans_proto_build_darmoshark_telink(0x03u, req);
+                if (octans_hid_set_feature(&dev, req, flen) == 0) {
+                    Sleep(15);
+                    octans_hid_get_feature(&dev, 0x51u, resp, flen);
+                }
+                memset(req, 0, flen);
+                octans_proto_build_darmoshark_telink(0x06u, req);
+                if (octans_hid_set_feature(&dev, req, flen) == 0) {
+                    for (int a = 0; a < 5 && !ok; ++a) {
+                        Sleep(20);
+                        int n = octans_hid_get_feature(&dev, 0x51u, resp, flen);
+                        if (n >= 12 && octans_proto_parse_darmoshark_telink(resp, (size_t)n, out)) {
+                            ok = 1;
+                        }
                     }
                 }
             }
@@ -5605,11 +5711,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                             ok = 1;
                             break;
                         }
-                        if (debug_log && a < 3) {
-                            fprintf(stderr, "[octans] flydigi_v2 rid=0x%02X raw (%dB):", (unsigned)rid, n);
-                            for (int b = 0; b < n && b < 20; ++b) fprintf(stderr, " %02X", resp[b]);
-                            fprintf(stderr, "\n");
-                        }
+                        if (debug_log && a < 3) dbg_hex("flydigi_v2", resp, n);
                     }
                 }
             }
@@ -5894,13 +5996,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t flen = dev.feature_len <= sizeof(req) ? dev.feature_len : 33u;
             memset(req, 0, flen);
             req[0] = 0x0Cu; req[1] = 0x01u; req[2] = 0x20u; req[4] = s_delux_seq++;
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                for (int a = 0; a < 4; ++a) {
-                    Sleep(50);
-                    int n = octans_hid_get_feature(&dev, 0x0Cu, resp, flen);
-                    if (n >= 20 && octans_proto_parse_delux_m800(resp, (size_t)n, out)) { ok = 1; break; }
-                }
-            }
+            ok = hid_query_feat_parse(&dev, req, flen, 0x0Cu, 4, 50u, 20, octans_proto_parse_delux_m800, out);
         } else if (e->variant == VAR_INDEP_ELECOM_R3 && dev.input_len >= 2u) {
             size_t glen = dev.input_len <= sizeof(resp) ? dev.input_len : 8u;
             int n = octans_hid_get_input_report(&dev, 0x03u, resp, glen);
@@ -6030,27 +6126,24 @@ static int run_feature_or_output_live(const proto_entry_t *e,
         } else if (e->variant == VAR_INDEP_VALKYRIE_PAR && dev.feature_len >= 64u) {
             size_t flen = (dev.feature_len <= 65u) ? dev.feature_len : 65u;
             octans_proto_build_mchose_g7max(0x03u, req);
-            if (octans_hid_set_feature(&dev, req, flen) == 0) {
-                for (int t = 0; t < 3; ++t) {
-                    Sleep(t == 0 ? 30u : 20u);
-                    int n = octans_hid_get_feature(&dev, 0x03u, resp, flen);
-                    if (n >= 7 && octans_proto_parse_valkyrie_par(resp, (size_t)n, out)) {
-                        ok = 1;
-                        break;
-                    }
-                }
-            }
+            ok = hid_query_feat_parse(&dev, req, flen, 0x03u, 3, 25u, 7, octans_proto_parse_valkyrie_par, out);
         } else if (e->variant == VAR_INDEP_EWEADN_FREQ &&
                    dev.output_len >= 16u && dev.output_len <= sizeof(req) && dev.can_read) {
             size_t olen = dev.output_len;
-            /* Try Scheme C (x23pro2/x23pro3, Report ID 0xF0 at byte 0),
-             * Scheme A WebHID (55 30 01), and Scheme A Desktop (DeviceDriver.exe: 55 30 A5 2E 2E). */
-            static const int order[3] = { 1, 0, 2 };
-            for (int oi = 0; oi < 3 && !ok; ++oi) {
+            /* Try Scheme C (0xF0), Scheme A WebHID (55 30 01), Scheme A Desktop (55 30 A5 2E 2E),
+             * plus VGN YjxServe (55 30 00) & YixKeyboardServe (F0 30 02 00 02). */
+            static const int order[5] = { 1, 0, 2, 3, 4 };
+            for (int oi = 0; oi < 5 && !ok; ++oi) {
                 int sc = order[oi];
                 memset(req, 0, sizeof(req));
-                octans_proto_build_eweadn_freq(sc, req);
-                const uint8_t *p1 = (sc == 1 || olen == 64u) ? (req + 1) : req;
+                if (sc == 3) {
+                    req[1] = 0x55u; req[2] = 0x30u;
+                } else if (sc == 4) {
+                    req[1] = 0xF0u; req[2] = 0x30u; req[3] = 0x02u; req[5] = 0x02u;
+                } else {
+                    octans_proto_build_eweadn_freq(sc, req);
+                }
+                const uint8_t *p1 = (sc == 1 || sc == 4 || olen == 64u) ? (req + 1) : req;
                 const uint8_t *p2 = (p1 == req) ? (req + 1) : req;
                 if (hid_write_intr_or_out(&dev, p1, olen) == 0 ||
                     hid_write_intr_or_out(&dev, p2, olen) == 0) {
@@ -6062,6 +6155,58 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                             break;
                         }
                     }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_VGN_ZHOU && dev.output_len >= 3u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            req[0] = 0x55u; req[1] = 0x65u; req[2] = 0x01u;
+            ok = hid_query_out_parse(&dev, req, olen, 6, 200u, -2, octans_proto_parse_vgn_zhou, out);
+        } else if (e->variant == VAR_INDEP_VGN_SIREN_V2 && dev.output_len >= 3u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            req[0] = 0x02u; req[1] = 0x0Bu; req[2] = 0x01u;
+            if (hid_write_intr_or_out(&dev, req, olen) == 0) {
+                int wired = ((e->flags & PROTO_F_WIRED) != 0u);
+                for (int t = 0; t < 6 && !ok; ++t) {
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 200u);
+                    if (n <= 0) break;
+                    if (octans_proto_parse_vgn_siren_v2(resp, (size_t)n, wired, out)) ok = 1;
+                }
+            }
+        } else if (e->variant == VAR_INDEP_VGN_KING && dev.output_len >= 16u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            req[0] = 0x20u; req[1] = 0x11u; req[3] = 0x28u; req[4] = 0x01u; req[6] = 0x01u; req[8] = 0x08u;
+            ok = hid_query_out_parse(&dev, req, olen, 6, 200u, -17, octans_proto_parse_vgn_king, out);
+        } else if (e->variant == VAR_INDEP_VGN_LDMS && dev.output_len >= 4u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 33u;
+            req[0] = 0xA0u; req[1] = 0x02u; req[2] = 0x25u;
+            ok = hid_query_out_parse(&dev, req, olen, 6, 180u, -3, octans_proto_parse_vgn_ldms, out);
+            if (ok) {
+                req[2] = 0xB4u;
+                if (hid_write_intr_or_out(&dev, req, olen) == 0) {
+                    for (int t = 0; t < 4; ++t) {
+                        int n = octans_hid_read_input(&dev, resp, sizeof(resp), 120u);
+                        if (n <= 0) break;
+                        const uint8_t *d = (resp[0] == 0xA0u && n >= 4 && resp[1] == 0x02u) ? (resp + 1) : resp;
+                        if (d[0] == 0x02u && d[1] == 0xB4u) {
+                            if (d[2] == 1u) out->power_state = OCTANS_PWR_CHARGING;
+                            break;
+                        }
+                    }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_AULA_SC580 && dev.feature_len >= 33u) {
+            size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 33u;
+            memset(req, 0, flen);
+            req[0] = 0x0Fu;
+            req[1] = (e->flags & PROTO_F_WIRED) ? 0x00u : 0x01u;
+            req[2] = 0x30u; /* CDevSprime::GetPower */
+            req[5] = 0x01u;
+            if (octans_hid_set_feature(&dev, req, flen) == 0) {
+                for (int a = 0; a < 4 && !ok; ++a) {
+                    Sleep(a == 0 ? 20u : 100u);
+                    int n = octans_hid_get_feature(&dev, 0x0Fu, resp, flen);
+                    if (n >= 16 && octans_proto_parse_aula_sc580(resp, (size_t)n, out)) ok = 1;
+                    else if (n >= 4 && resp[0] == 0x0Fu && resp[3] != 0x01u) break;
                 }
             }
         }

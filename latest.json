@@ -1,9 +1,9 @@
 {
-  "version": "1.2.18",
-  "notes": "v1.2.18：依据官方 RapooGameDev.exe 反汇编实证修复雷柏 VT9 Pro 4K（V2M 接收器 VID_24AE&PID_1601）及全系 V2M 4K（0x16xx）/ 0x12xx 无线接收器电量无法识别问题（补齐无线目标字节 0xA5、对齐 HID 报文字节长度并显式登记 VT9 Pro 4K / 1K 型号）；单元测试增至 1315 项并 100% 通过。",
-  "sha256": "D46E54274B22B142368A71CCAD61A8A466C9637BAE8C3C87D5F4C3A60D718EEE",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.18/Octans-Setup-v1.2.18.exe",
+  "version": "1.2.19",
+  "notes": "v1.2.19：修复两大社区高优 Bug——根治珂芝等 320F/258A 键盘开启软件后周期性闪灯重连断输入问题（移除 Evision 配置态 0x01/0x02 会话包、封堵 0xFF00 误发 0x0D 复位指令、升级双阶段精确 PID 优先探测）；修复狼蛛 F99 2.4G（3554:FA09）一直显示充电与电量误判问题（优先官方 13 4A 指令、严格按高/低半字节解码充/满电并启用 20B 校验和）。新增多款官方桌面/网页驱动逆向实证设备：VGN VHUB 4.0.11 全系（昼 ZHOU / Pro、海妖 Siren V2 无线耳机，蜻蜓王、Falcon 3 / F1 V2 Extreme、蜻蜓 3 SE、N87 等）、Keychron 渴创 M3 全系（1K/4K/8K）鼠标、狼蛛 SC580 鼠标、RK R65 / RK987 及 RK V4.6 全系 195 款 258A 键盘、ATK HOLTEK（0xFF10）与 EVISION Nearlink 星闪（0xFFB2）鼠标；单元测试增至 1404 项并 100% 通过。",
+  "sha256": "36C8DCF19B7B36F1A85F13BB8E65F9BEDE3D799A68B2E3829A1178A0576617FD",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.19/Octans-Setup-v1.2.19.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.19/Octans-Setup-v1.2.19.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

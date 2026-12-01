@@ -36,6 +36,7 @@ int octans_proto_parse_atk_54l15(const uint8_t *buf, size_t len, octans_proto_re
 void octans_proto_build_atk_52840(uint8_t out17[17]);
 int octans_proto_parse_atk_52840(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_atk_mouseinfo(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_atk_holtek(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 
 void octans_proto_build_rog_1207(uint8_t report_id, uint8_t out_buf[65], size_t *out_len);
 void octans_proto_build_rog_kb(uint8_t report_id, uint8_t *out_buf, size_t len);
@@ -209,6 +210,11 @@ int octans_proto_parse_valkyrie_par(const uint8_t *buf, size_t len, octans_proto
 void octans_proto_build_eweadn_freq(int scheme_c, uint8_t out65[65]);
 int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_vgn_zhou(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_vgn_siren_v2(const uint8_t *buf, size_t len, int is_wired, octans_proto_reading_t *out);
+int octans_proto_parse_vgn_king(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_vgn_ldms(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_aula_sc580(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 
 int octans_proto_parse_indep(const uint8_t *buf,
                              size_t len,
