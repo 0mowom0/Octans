@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "1.2.24"
+  #define MyAppVersion "1.2.25"
 #endif
 
 [Setup]
@@ -73,6 +73,7 @@ procedure CloseRunningOctans();
 var
   Hwnd: HWND;
   WaitLoop: Integer;
+  ResultCode: Integer;
 begin
   Hwnd := FindWindowByClassName('OctansAppCtrlWnd');
   if Hwnd <> 0 then
@@ -80,7 +81,7 @@ begin
 
   if (Hwnd <> 0) or CheckForMutexes('Local\OctansBatteryTraySingleInstance') then
   begin
-    for WaitLoop := 1 to 40 do
+    for WaitLoop := 1 to 30 do
     begin
       Sleep(100);
       if (FindWindowByClassName('OctansAppCtrlWnd') = 0) and
@@ -91,6 +92,20 @@ begin
         Hwnd := FindWindowByClassName('OctansAppCtrlWnd');
         if Hwnd <> 0 then
           PostMessage(Hwnd, WM_CLOSE_MSG, 0, 0);
+      end;
+    end;
+
+    { Fallback: if a background HID poll delays graceful shutdown, force-close the old process }
+    if (FindWindowByClassName('OctansAppCtrlWnd') <> 0) or
+       CheckForMutexes('Local\OctansBatteryTraySingleInstance') then
+    begin
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Octans.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      for WaitLoop := 1 to 20 do
+      begin
+        Sleep(100);
+        if (FindWindowByClassName('OctansAppCtrlWnd') = 0) and
+           (not CheckForMutexes('Local\OctansBatteryTraySingleInstance')) then
+          Break;
       end;
     end;
   end;

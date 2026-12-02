@@ -43,6 +43,7 @@ struct octans_engine {
     size_t user_rule_count;
     octans_broad_cache_t broad_cache;
     octans_sc900_session_t sc900_sessions[OCTANS_MAX_DEVICES];
+    HANDLE poll_mutex;
 };
 
 static const char *kind_to_str(octans_device_kind_t k) {
@@ -173,6 +174,7 @@ octans_engine_t *octans_engine_create(const octans_config_t *cfg) {
     load_persisted_pin(eng);
     load_persisted_aliases(eng);
     load_user_rules(eng);
+    eng->poll_mutex = CreateMutexW(NULL, FALSE, L"Local\\OctansHidPollMutex");
     return eng;
 }
 
@@ -186,6 +188,10 @@ void octans_engine_destroy(octans_engine_t *eng) {
     if (!eng) return;
     for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
         octans_hid_close(&eng->sc900_sessions[i].dev);
+    }
+    if (eng->poll_mutex) {
+        CloseHandle(eng->poll_mutex);
+        eng->poll_mutex = NULL;
     }
     free(eng);
 }
@@ -214,6 +220,13 @@ static int poll_sc900(octans_engine_t *eng, const proto_entry_t *entry,
 
 int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
     if (!eng) return OCTANS_ERR_INVALID_ARG;
+
+    /* Serialize HID/BT hardware polling across Octans.exe and octans-cli.exe to prevent report contention. */
+    int locked = 0;
+    if (eng->poll_mutex) {
+        DWORD wr = WaitForSingleObject(eng->poll_mutex, 5000u);
+        locked = (wr == WAIT_OBJECT_0 || wr == WAIT_ABANDONED);
+    }
 
     int hp_changed = octans_hotplug_changed(&eng->hotplug);
     if (force_rescan || hp_changed) {
@@ -444,6 +457,10 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
     }
 
     octans_merge_apply(&eng->merge, readings, rcount, GetTickCount64());
+
+    if (locked) {
+        ReleaseMutex(eng->poll_mutex);
+    }
 
     if (eng->cfg.ui_notify) {
         octans_device_view_t views[OCTANS_MAX_DEVICES];

@@ -2112,7 +2112,7 @@ int octans_proto_parse_mchose_audio_mc(const uint8_t *buf, size_t len, octans_pr
 
     if (base + 9u > len) return 0;
     const uint8_t *d = buf + base;
-    if (d[0] != 0xAAu || d[1] != 0x01u || d[5] != 0x01u) return 0;
+    if (d[0] != 0xAAu || d[1] != 0x01u || (d[5] != 0x01u && d[5] != 0x04u)) return 0;
     if (d[6] != 0x0Bu && d[6] != 0x22u) return 0;
     size_t body_len = d[3];
     if (body_len < 2u || base + 7u + body_len > len) return 0;
@@ -2127,7 +2127,9 @@ int octans_proto_parse_mchose_audio_mc(const uint8_t *buf, size_t len, octans_pr
     uint8_t lvl = (uint8_t)(body1 & 0x7Fu);
     if (lvl == 0u || lvl > 100u) return 0;
     out->battery_percent = (int8_t)lvl;
-    out->power_state = (body1 & 0x80u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->power_state = (body1 & 0x80u)
+                     ? (lvl >= 100u ? OCTANS_PWR_FULL : OCTANS_PWR_CHARGING)
+                     : OCTANS_PWR_DISCHARGING;
     out->valid = 1;
     return 1;
 }
@@ -2140,9 +2142,25 @@ int octans_proto_parse_dareu_tg(const uint8_t *buf, size_t len, octans_proto_rea
         d = buf + 1;
         n = len - 1u;
     }
-    if (n < 10u || (d[0] & 0x0Fu) != 2u || d[7] > 100u) return 0;
-    out->battery_percent = (int8_t)d[7];
-    out->power_state = OCTANS_PWR_DISCHARGING;
+    if (n < 10u || (d[0] & 0x0Fu) != 2u) return 0;
+    uint8_t status = d[6];
+    uint8_t curr = d[7];
+    uint8_t max_lvl = d[8];
+    uint8_t pct;
+    if (max_lvl >= 2u && max_lvl < 100u && curr <= max_lvl) {
+        pct = (uint8_t)(((unsigned)curr * 100u + (unsigned)max_lvl / 2u) / (unsigned)max_lvl);
+    } else {
+        if (curr > 100u) return 0;
+        pct = curr;
+    }
+    out->battery_percent = (int8_t)pct;
+    if (status == 2u) {
+        out->power_state = OCTANS_PWR_FULL;
+    } else if (status == 1u) {
+        out->power_state = (pct >= 100u) ? OCTANS_PWR_FULL : OCTANS_PWR_CHARGING;
+    } else {
+        out->power_state = OCTANS_PWR_DISCHARGING;
+    }
     out->valid = 1;
     return 1;
 }
@@ -4204,8 +4222,19 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 64u)) {
         return 0;
     }
+    if (e->variant == VAR_INDEP_MCHOSE_AUDIO_MC && up == 0u &&
+        (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
+        return 0;
+    }
+    if (e->variant == VAR_COMPX_A_OUTPUT && info->output_len == 0u && info->feature_len == 17u) {
+        return 0;
+    }
     if (e->variant == VAR_COMPX_B_FEATURE && up == 0u &&
         (info->is_system_exclusive || info->feature_len != 17u)) {
+        return 0;
+    }
+    if (e->variant == VAR_INDEP_DAREU_TG && up == 0x000Cu &&
+        (info->is_system_exclusive || info->feature_len != 65u)) {
         return 0;
     }
     if (e->variant == VAR_INDEP_AULA_SC900 || e->variant == VAR_INDEP_INCOTT_09) {
@@ -4240,6 +4269,15 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         if (info->is_system_exclusive || info->usage_page < 0xFF00u) return 0;
         if (strcmp(e->brand, "GANSS") == 0) {
             if (!wstr_contains_ascii_nocase(info->product, "3104")) return 0;
+        } else if (strcmp(e->brand, "AULA") == 0) {
+            if (!wstr_contains_ascii_nocase(info->product, "F98")) return 0;
+        } else if (strcmp(e->brand, "Valkyrie") == 0) {
+            int ok_vk = wstr_contains_ascii_nocase(info->product, "Valkyrie") ||
+                        wstr_contains_ascii_nocase(info->product, "VK") ||
+                        ((info->output_len == 33u || info->output_len == 0u) &&
+                         ((info->pid == 0x024Fu && wstr_contains_ascii_nocase(info->product, "2.4G Wireless Receiver")) ||
+                          (info->pid == 0xFEFEu && wstr_contains_ascii_nocase(info->product, "2.4G Dongle"))));
+            if (!ok_vk) return 0;
         } else {
             if (!wstr_contains_ascii_nocase(info->product, "LT95") &&
                 !wstr_contains_ascii_nocase(info->product, "LT75") &&
@@ -5756,10 +5794,18 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 OCTANS_ENC8(0x00, 63), OCTANS_ENC8(0x01, 64), OCTANS_ENC8(0x00, 65),
                 OCTANS_ENC8(0x01, 66), OCTANS_ENC8(0x0B, 67), OCTANS_ENC8(0x00, 68)
             };
-            size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
-            memset(req, 0, olen);
-            octans_dec_bytes(req, enc_mc, sizeof(enc_mc), 60u);
-            ok = hid_query_out_parse(&dev, req, olen, 5, 260u, 9, octans_proto_parse_mchose_audio_mc, out);
+            uint8_t out_rids[16];
+            size_t rcnt = octans_hid_collect_output_rids(&dev, out_rids, 16u);
+            int has_55 = (rcnt == 0u);
+            for (size_t k = 0; k < rcnt; ++k) {
+                if (out_rids[k] == 0x55u || out_rids[k] == 0x00u) { has_55 = 1; break; }
+            }
+            if (has_55) {
+                size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 64u;
+                memset(req, 0, olen);
+                octans_dec_bytes(req, enc_mc, sizeof(enc_mc), 60u);
+                ok = hid_query_out_parse(&dev, req, olen, 5, 260u, 9, octans_proto_parse_mchose_audio_mc, out);
+            }
         } else if (e->variant == VAR_INDEP_LOGI_ASTRO && dev.output_len >= 64) {
             static const uint8_t enc_astro[6] = {
                 OCTANS_ENC8(0x02, 70), OCTANS_ENC8(0x0C, 71), OCTANS_ENC8(0x03, 72),
@@ -5791,18 +5837,35 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             req[1] = octans_dec8(OCTANS_ENC8(0x81u, 118), 118u);
             ok = hid_query_out_ctx(&dev, req, olen, 4, 180u, 18, wrap_parse_family, (void *)e, out);
         } else if (e->variant == VAR_INDEP_DAREU_TG && dev.feature_len >= 64u) {
-            static const uint8_t rids[3] = { 0u, 7u, 10u };
-            static const uint8_t enc_tg[4] = {
-                OCTANS_ENC8(0x00, 120), OCTANS_ENC8(0x03, 121),
-                OCTANS_ENC8(0x07, 122), OCTANS_ENC8(0x80, 123)
+            uint8_t rids[8];
+            size_t rcnt = octans_hid_collect_feature_rids(&dev, rids, 5u);
+            static const uint8_t extra_rids[3] = { 0u, 7u, 10u };
+            for (size_t ei = 0; ei < 3u && rcnt < 8u; ++ei) {
+                int dup = 0;
+                for (size_t k = 0; k < rcnt; ++k) {
+                    if (rids[k] == extra_rids[ei]) { dup = 1; break; }
+                }
+                if (!dup) rids[rcnt++] = extra_rids[ei];
+            }
+            /* DeviceBase.dll TgUsbHidDevice.Get_Bat_Status:
+             * pkt[1]=target_dev<<4 (0x10 wireless dongle slot 1, 0x00 wired/direct), pkt[2]=0x04 (legacy 0x03), pkt[3]=0x07, pkt[4]=0x80 */
+            static const uint8_t tg_variants[3][2] = {
+                { 0x10u, 0x04u },
+                { 0x00u, 0x04u },
+                { 0x00u, 0x03u }
             };
             size_t flen = (dev.feature_len <= sizeof(req)) ? dev.feature_len : 65u;
             size_t off = (flen >= 65u) ? 1u : 0u;
-            for (int ri = 0; ri < 3 && !ok; ++ri) {
-                memset(req, 0, flen);
-                if (off) req[0] = rids[ri];
-                octans_dec_bytes(req + off, enc_tg, sizeof(enc_tg), 120u);
-                ok = hid_query_feat_parse(&dev, req, flen, rids[ri], 1, 35u, 10, octans_proto_parse_dareu_tg, out);
+            for (size_t ri = 0; ri < rcnt && !ok; ++ri) {
+                for (size_t vi = 0; vi < 3u && !ok; ++vi) {
+                    memset(req, 0, flen);
+                    if (off) req[0] = rids[ri];
+                    req[off]      = tg_variants[vi][0];
+                    req[off + 1u] = tg_variants[vi][1];
+                    req[off + 2u] = 0x07u;
+                    req[off + 3u] = 0x80u;
+                    ok = hid_query_feat_parse(&dev, req, flen, rids[ri], 4, 25u, 10, octans_proto_parse_dareu_tg, out);
+                }
             }
         } else if (e->variant == VAR_INDEP_IQUNIX_TEXTHEX && dev.output_len >= 32u && dev.can_read &&
                    wstr_contains_ascii_nocase(info->product, "IQUNIX")) {
@@ -6483,7 +6546,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             /* Stage 0 = direct (wired/receiver handshake), Stage 1 = 0xC0 wireless mouse channel */
             int max_stage = (e->flags & PROTO_F_WIRED) ? 1 : 2;
             for (int st = 0; st < max_stage && !ok; ++st) {
-                uint8_t accum[512];
+                uint8_t accum[2048];
                 size_t accum_len = 0;
                 memset(req, 0, sizeof(req));
                 size_t o = (olen >= 65u) ? 1u : 0u;

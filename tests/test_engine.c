@@ -4255,6 +4255,143 @@ static void test_delux_m618xsd(void) {
     ASSERT_EQ_INT(0, octans_proto_parse_delux_m618(rep, 9u, &r));
 }
 
+static void test_v1225_issues_batch(void) {
+    octans_hid_info_t info;
+    octans_proto_reading_t r;
+
+    /* 1. #30 RAWM SA-MH01 full >512B (521B closing brace) JSON stream */
+    const char *long_json =
+        "{\"r\":\"1.10.0\",\"rc\":24,\"dn\":\"SA-MH01\",\"pi\":9004,\"vi\":6421,\"battery\":85,\"chr\":0,"
+        "\"cpi\":800,\"polling\":1000,\"light\":48,\"cpi_l\":[400,800,1600,3200,0,0,0,0],"
+        "\"cpi_l_c\":[1,2,6,4,0,0,0,0],\"ob\":0,\"addr\":\"00:00:00:00:00:00\","
+        "\"esb_addr\":\"edfe06d17353c4dffafbfcfdfeff0001\",\"msg\":\"\",\"cn\":7,\"pm\":2,\"esb_ch\":0,"
+        "\"lod\":2,\"lod_c\":0,\"kd\":[8,8,8,8,8,8,8],\"ms\":0,\"at\":0,\"as\":0,\"rctrl\":0,\"top\":0,"
+        "\"atp\":1,\"co\":\"white\",\"lz\":1,\"st\":60,\"rf_ch\":40,\"crc\":1,\"lua\":0,\"noack\":0,"
+        "\"ocn\":4,\"oci\":0,\"ocs\":[129,130,134,132],\"ec\":1,\"dgom\":1,\"sst\":\"PAW3395\"}";
+    size_t jlen = strlen(long_json);
+    ASSERT_TRUE(jlen > 500u);
+    uint8_t rawm_acc[2048];
+    size_t rawm_len = 0;
+    size_t pos = 0;
+    /* Prepend 7-byte header matching real SA-MH01 trace (closing brace at byte 521) */
+    uint8_t pre_chunk[65];
+    memset(pre_chunk, 0, sizeof(pre_chunk));
+    pre_chunk[0] = 0x00u; pre_chunk[1] = 0xC0u; pre_chunk[2] = (uint8_t)(0x80u | 62u);
+    pre_chunk[3] = 0xFFu; pre_chunk[4] = 0xFFu; pre_chunk[5] = 0xFFu; pre_chunk[6] = 0xFFu;
+    pre_chunk[7] = 0x22u; pre_chunk[8] = 0x02u; pre_chunk[9] = 0x8Cu;
+    memcpy(pre_chunk + 10, long_json, 55u);
+    rawm_len = octans_proto_rawm_append_chunk(pre_chunk, sizeof(pre_chunk), 1, rawm_acc, rawm_len, sizeof(rawm_acc));
+    pos = 55u;
+    while (pos < jlen) {
+        size_t take = (jlen - pos > 62u) ? 62u : (jlen - pos);
+        uint8_t fr[65];
+        memset(fr, 0, sizeof(fr));
+        fr[0] = 0x00u; fr[1] = 0xC0u; fr[2] = (uint8_t)(0x80u | take);
+        memcpy(fr + 3, long_json + pos, take);
+        rawm_len = octans_proto_rawm_append_chunk(fr, sizeof(fr), 1, rawm_acc, rawm_len, sizeof(rawm_acc));
+        pos += take;
+    }
+    ASSERT_TRUE(rawm_len >= 520u);
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rawm_json(rawm_acc, rawm_len, &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(0, wcscmp(L"SA-MH01", r.name));
+
+    /* 2. #35 AJAZZ AJ199 (25A7:FA7C/FA7B, UP=FF02:0002 OUT=0 FEAT=17 -> VAR_COMPX_B_FEATURE) + Wired/2.4G merge */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x25A7u; info.pid = 0xFA7Cu; info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    info.output_len = 0u; info.feature_len = 17u;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    info.pid = 0xFA7Bu;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    /* Pulsar X2 (OUT=17 FEAT=0) stays VAR_COMPX_A_OUTPUT */
+    info.pid = 0xFA7Cu; info.output_len = 17u; info.feature_len = 0u;
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant_info(&info));
+
+    /* Wired + 2.4G unification into 1 single panel */
+    octans_merge_state_t ms;
+    octans_merge_init(&ms);
+    octans_proto_reading_t pair[2];
+    octans_reading_init(&pair[0]);
+    octans_reading_init(&pair[1]);
+    pair[0].valid = 1; pair[0].vid = 0x25A7u; pair[0].pid = 0xFA7Cu;
+    pair[0].kind = OCTANS_DEV_MOUSE; pair[0].conn = OCTANS_CONN_DONGLE_24G;
+    pair[0].battery_percent = 78; pair[0].power_state = OCTANS_PWR_DISCHARGING;
+    wcscpy(pair[0].name, L"AJAZZ AJ199");
+    strcpy(pair[0].stable_id, "hid:25a7:fa7c");
+    pair[1].valid = 1; pair[1].vid = 0x25A7u; pair[1].pid = 0xFA7Bu;
+    pair[1].kind = OCTANS_DEV_MOUSE; pair[1].conn = OCTANS_CONN_WIRED;
+    pair[1].battery_percent = 79; pair[1].power_state = OCTANS_PWR_CHARGING;
+    wcscpy(pair[1].name, L"AJAZZ AJ199 (Wired)");
+    strcpy(pair[1].stable_id, "hid:25a7:fa7b");
+    octans_merge_apply(&ms, pair, 2u, 1000u);
+    octans_device_view_t views[4];
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&ms, views, 4u));
+    ASSERT_EQ_INT(79, views[0].battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
+
+    /* 3. #36 AULA F98Pro V3 & Valkyrie VK75 / VK99 (DeviceDriver.exe 00 20 01 ... 21 -> VAR_INDEP_LANGTU_20) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.interface_num = 3; info.usage_page = 0xFF00u; info.output_len = 33u;
+    wcscpy(info.product, L"F98Pro V3 Dongle");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    info.vid = 0x0C45u; info.pid = 0x800Au; info.interface_num = 0; wcscpy(info.product, L"AULA-F98Pro V3");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.interface_num = 3; wcscpy(info.product, L"VK 75 Wireless Receiver");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    wcscpy(info.product, L"2.4G Wireless Receiver");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    info.interface_num = 2; wcscpy(info.product, L"Valkyrie 75");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    info.vid = 0x0C45u; info.pid = 0xFEFEu; info.interface_num = 3; wcscpy(info.product, L"2.4G Dongle");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+
+    /* 4. MCHOSE R9 (3837:6013) & V9 Pro 2 (3837:6011) exact PIDs on any vendor UP + MC NOTIFY (0x04/0x22) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x3837u; info.pid = 0x6013u; info.usage_page = 0xFF0Bu; info.usage = 0x0001u;
+    info.output_len = 64u; info.input_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_AUDIO_MC, first_matching_variant_info(&info));
+    info.pid = 0x6011u; info.usage_page = 0xFFA0u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_AUDIO_MC, first_matching_variant_info(&info));
+    info.pid = 0x6045u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+
+    const uint8_t mc_notify[12] = {0x55, 0xAA, 0x01, 0x00, 0x03, 0x00, 0x04, 0x22, 0x01, 0xC8, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_mchose_audio_mc(mc_notify, sizeof(mc_notify), &r));
+    ASSERT_EQ_INT(72, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 5. #32 Dareu A98 (260D:0037 UP=000C:0001 FEAT=65 -> VAR_INDEP_DAREU_TG) + status/max_lvl parsing */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x260Du; info.pid = 0x0037u; info.interface_num = 3;
+    info.usage_page = 0x000Cu; info.usage = 0x0001u; info.feature_len = 65u;
+    ASSERT_EQ_INT((int)VAR_INDEP_DAREU_TG, first_matching_variant_info(&info));
+    /* Negative: Consumer Control media keys (FEAT=0) must NOT match */
+    info.feature_len = 0u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+
+    uint8_t tg_rep[65];
+    memset(tg_rep, 0, sizeof(tg_rep));
+    tg_rep[0] = 0x00u; tg_rep[1] = 0x12u; /* target 1 | CMD_S_READY (2) */
+    tg_rep[7] = 0x01u; /* charging */
+    tg_rep[8] = 85u;   /* curr_lvl */
+    tg_rep[9] = 100u;  /* max_lvl */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_dareu_tg(tg_rep, sizeof(tg_rep), &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* Step-scale max_lvl (3/4 -> 75%, discharging) */
+    tg_rep[7] = 0x00u; tg_rep[8] = 3u; tg_rep[9] = 4u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_dareu_tg(tg_rep, sizeof(tg_rep), &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4296,6 +4433,7 @@ int main(void) {
     test_aula_sc900_removal();
     test_v1224_issues_batch();
     test_delux_m618xsd();
+    test_v1225_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

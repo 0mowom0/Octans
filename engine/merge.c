@@ -145,7 +145,7 @@ static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap
     }
 
     static const char *const kTrailNoise[] = {
-        "mouse", "keyboard", "headset", "wireless", "gaming", "lightspeed",
+        "mouse", "keyboard", "headset", "wireless", "wired", "gaming", "lightspeed",
         "receiver", "dongle", "bluetooth", "ble", "bt", "le", "24g", "usb", "device"
     };
     while (end > start) {

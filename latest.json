@@ -1,9 +1,9 @@
 {
-  "version": "1.2.24",
-  "notes": "v1.2.24：新增仁魔 RAWM SA-MH01 等全系（1915:232A/232C 等）分片 JSON 协议、漫步者电竞 HECATE G3M Pro / G4M Pro（320F:7062~706F）及高斯 GANSS GS3104T PRO 老批次桌面驱动适配；合入狼蛛 AULA SC900 Pro 8K 实机验证补丁（持久读句柄 + 断连即隐）；补充飞智冰原狼 4 默认 XInput 模式（045E UP=0xFFA0）与雷柏 VT7/VT9/VT3S MAX V2 显式 PID 适配（覆盖 84 家品牌，1577 项单测 100% 通过）。",
-  "sha256": "587B54835F7359F1CE04F00CE323222BB5B8141187357D54800271E2FA265677",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.24/Octans-Setup-v1.2.24.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.24/Octans-Setup-v1.2.24.exe",
+  "version": "1.2.25",
+  "notes": "v1.2.25：合入社区 PR（英菲克 IN10 全系与 2.0s Beken 推送监听、多彩 M618XSD）；新增狼蛛 AULA F98Pro V3、瓦尔基里 VK75/VK99、黑爵 AJ199、达尔优 A98（260D:0037 TG 协议）与迈从 R9（3837:6013）适配；修复仁魔 RAWM SA-MH01 长包截断问题，支持有线/无线同型号自动合并单卡，新增跨进程 HID 轮询互斥锁并强化升级时旧进程清理（覆盖 84 家品牌，1679 项单测 100% 通过）。",
+  "sha256": "D61762919E28352F5919B1388BD71C21C41C29BE627605E3BEACF8257926CE84",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.25/Octans-Setup-v1.2.25.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.25/Octans-Setup-v1.2.25.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }
