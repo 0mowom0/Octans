@@ -3889,6 +3889,41 @@ static void test_v1222_issues_batch(void) {
     ASSERT_EQ_INT(93, views[0].battery_percent);
 }
 
+static void test_v1223_dareu_a955(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. Dareu A955 / A950 (OemDrv.exe: 260D:1074 2.4G, 1097 A955 USB, 1084 A950 USB, FEAT=17 any vendor UP) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x260Du; info.pid = 0x1074u; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    info.feature_len = 17u;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    info.pid = 0x1097u;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    info.pid = 0x1084u;
+    ASSERT_EQ_INT((int)VAR_COMPX_B_FEATURE, first_matching_variant_info(&info));
+    /* Non-17B Dareu 65B Feature on 0xFF00 must still fall through to VAR_INDEP_DAREU_TG */
+    info.pid = 0x1234u; info.usage_page = 0xFF00u; info.usage = 0x0001u; info.feature_len = 65u;
+    ASSERT_EQ_INT((int)VAR_INDEP_DAREU_TG, first_matching_variant_info(&info));
+    /* System-exclusive collection rejected */
+    info.pid = 0x1074u; info.feature_len = 17u; info.is_system_exclusive = 1;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_COMPX_B_FEATURE);
+
+    /* 2. CompX Variant B Report 0x09 reply with all 3 checksum conventions (incl. no-RID sum) */
+    uint8_t cx9[17] = {0x09, 0x04, 0x00, 0, 0, 0, 82u, 1u, 0x0F, 0xA0, 0, 0, 0, 0, 0, 0, 0};
+    cx9[16] = octans_crc_compx(cx9);
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_compx(cx9, sizeof(cx9), &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    cx9[16] = (uint8_t)((octans_crc_compx(cx9) + cx9[0]) & 0xFFu); /* 0x55 - sum(buf[1..15]) */
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_compx(cx9, sizeof(cx9), &r));
+    ASSERT_EQ_INT(82, r.battery_percent);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3924,6 +3959,7 @@ int main(void) {
     test_v1220_mchose_gamesir_weikav();
     test_v1221_issues_batch();
     test_v1222_issues_batch();
+    test_v1223_dareu_a955();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

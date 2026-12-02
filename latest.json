@@ -1,9 +1,9 @@
 {
-  "version": "1.2.22",
-  "notes": "v1.2.22：新增单设备低电量 Windows 原生系统警告（默认关闭、默认阈值 10%，右键单个设备独立开关与 5%~30% 步进调节，带充电/回升 +5% 迟滞防刷屏、同轮多设备合并与点击直达主面板）；将电量显示变红阈值统一调整为 ≤ 10%（11%~40% 橙色）；自动检查更新改为默认关闭，关闭时面板「新版↑」与菜单「有新版」同步隐藏、开启即恢复；新增 CHAOS M1/M1 Pro/M2 Pro/M3 Pro、狼途 LT95/LT75/F88 桌面驱动与 iKF V11 Pro/Max 7.1 适配，并优化雷柏 2.4G 鼠标休眠宽限；将 UiState 移入 .bss 使 Octans.exe 瘦身至 395.5 KB（1513 项单测 100% 通过）。",
-  "sha256": "22564C4DBE89D8F01B3851FED2ADC6DB0D56262BD9BAC1C21922BE97C055C117",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.22/Octans-Setup-v1.2.22.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.22/Octans-Setup-v1.2.22.exe",
+  "version": "1.2.23",
+  "notes": "v1.2.23：修复达尔优 Dareu A955 / A950 无线鼠标 2.4G 与有线模式（260D:1074 / 1097 / 1084）的电量识别与读取，按官方桌面驱动协议兼容 17B CompX Feature 读写分离集合与重试（1524 项单测 100% 通过）。",
+  "sha256": "EB6D3E1CD1CD129BAF37A511ED54D63F994A1ACD66EDFE5192932FC1484D70F2",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.23/Octans-Setup-v1.2.23.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.23/Octans-Setup-v1.2.23.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

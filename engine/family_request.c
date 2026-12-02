@@ -153,7 +153,8 @@ int octans_proto_parse_compx(const uint8_t *buf, size_t len, octans_proto_readin
     memcpy(alt_frame, buf, 16);
     alt_frame[0] = 0x08u;
     uint8_t expected_alt = octans_crc_compx(alt_frame);
-    if (buf[16] != expected && buf[16] != expected_alt) return 0;
+    uint8_t expected_no_rid = (uint8_t)((expected + buf[0]) & 0xFFu);
+    if (buf[16] != expected && buf[16] != expected_alt && buf[16] != expected_no_rid) return 0;
 
     if (buf[6] > 100u) return 0;
     out->battery_percent = (int8_t)buf[6];
@@ -4002,6 +4003,10 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 64u)) {
         return 0;
     }
+    if (e->variant == VAR_COMPX_B_FEATURE && up == 0u &&
+        (info->is_system_exclusive || info->feature_len != 17u)) {
+        return 0;
+    }
     if (e->variant == VAR_INDEP_LANGTU_20 &&
         (info->is_system_exclusive || info->usage_page < 0xFF00u ||
          (!wstr_contains_ascii_nocase(info->product, "LT95") &&
@@ -6248,6 +6253,91 @@ static int run_eweadn_ydx_live(const proto_entry_t *e,
     return ok;
 }
 
+static const octans_hid_info_t *find_compx_notify_sibling(const octans_hid_info_t *info,
+                                                          const octans_hid_info_t *ifaces,
+                                                          size_t iface_count) {
+    if (!info || !ifaces) return NULL;
+    for (size_t i = 0; i < iface_count; ++i) {
+        const octans_hid_info_t *s = &ifaces[i];
+        if (s == info || s->is_system_exclusive || s->input_len < 17u) continue;
+        if (strcmp(s->group_key, info->group_key) != 0) continue;
+        return s;
+    }
+    return NULL;
+}
+
+/* CompX Variant B (TX_FEATURE, e.g. Dareu A950/A955 OemDrv.exe): sends 17B Feature Report 0x08 on hCmd
+ * and receives 17B Input Report 0x09 on hNotify, supporting both single-collection and split sibling layouts. */
+static int run_compx_feature_live(const proto_entry_t *e,
+                                  const octans_hid_info_t *info,
+                                  const octans_hid_info_t *ifaces,
+                                  size_t iface_count,
+                                  octans_proto_reading_t *out) {
+    if (info->is_system_exclusive || info->feature_len < 17u) return 0;
+
+    octans_hid_dev_t cmd_dev;
+    int same_read = (info->input_len >= 17u);
+    if (octans_hid_open(info->path, 1, same_read, &cmd_dev) < 0) {
+        octans_hid_close(&cmd_dev);
+        return 0;
+    }
+
+    octans_hid_dev_t notify_dev;
+    int using_sib = 0;
+    octans_hid_dev_t *rdev = &cmd_dev;
+    if (!same_read || !cmd_dev.can_read) {
+        octans_hid_info_t *local = NULL;
+        const octans_hid_info_t *sib = NULL;
+        if (ifaces) {
+            sib = find_compx_notify_sibling(info, ifaces, iface_count);
+        } else {
+            local = (octans_hid_info_t *)calloc(OCTANS_MAX_HID_IFACES, sizeof(*local));
+            if (local) {
+                sib = find_compx_notify_sibling(info, local, octans_hid_enumerate(local, OCTANS_MAX_HID_IFACES));
+            }
+        }
+        if (sib && octans_hid_open(sib->path, 0, 1, &notify_dev) == 0 && notify_dev.can_read) {
+            using_sib = 1;
+            rdev = &notify_dev;
+        } else if (sib) {
+            octans_hid_close(&notify_dev);
+        }
+        free(local);
+    }
+
+    int ok = 0;
+    if (rdev->can_read) {
+        if (e->flags & PROTO_F_DRAIN_FIRST) {
+            octans_hid_drain(rdev, 32);
+        }
+        uint8_t req[64];
+        memset(req, 0, sizeof(req));
+        octans_proto_build_compx(0x04u, req);
+        size_t flen = (cmd_dev.feature_len >= 17u && cmd_dev.feature_len <= sizeof(req)) ? cmd_dev.feature_len : 17u;
+        int max_att = (e->flags & PROTO_F_RETRY2) ? 2 : 1;
+        for (int att = 0; att < max_att && !ok; ++att) {
+            if (att > 0) Sleep(50);
+            int sent = 0;
+            for (int w = 0; w < 3 && !sent; ++w) {
+                if (w > 0) Sleep(50);
+                if (octans_hid_set_feature(&cmd_dev, req, flen) == 0) sent = 1;
+            }
+            if (!sent) continue;
+            uint8_t resp[128];
+            for (int r = 0; r < 6 && !ok; ++r) {
+                int n = octans_hid_read_input(rdev, resp, sizeof(resp), 150u);
+                if (n >= 17 && octans_proto_parse_compx(resp, (size_t)n, out)) {
+                    ok = 1;
+                }
+            }
+        }
+    }
+
+    if (using_sib) octans_hid_close(&notify_dev);
+    octans_hid_close(&cmd_dev);
+    return ok;
+}
+
 int octans_proto_query_iface_ex(const proto_entry_t *e,
                                 const octans_hid_info_t *info,
                                 const octans_hid_info_t *ifaces,
@@ -6260,6 +6350,9 @@ int octans_proto_query_iface_ex(const proto_entry_t *e,
 
     if (e->family == FAM_RAZER90 && e->variant != VAR_RAZER_BSV2_2020 && e->variant != VAR_RAZER_PA_HEADSET) {
         return run_razer90_live(e, info, out);
+    }
+    if (e->family == FAM_COMPX && e->tx == TX_FEATURE) {
+        return run_compx_feature_live(e, info, ifaces, iface_count, out);
     }
     if (e->variant == VAR_INDEP_EWEADN_YDX) {
         return run_eweadn_ydx_live(e, info, ifaces, iface_count, debug_log, out);

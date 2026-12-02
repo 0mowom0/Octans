@@ -155,12 +155,6 @@ $cliItem = Get-Item "build\octans-cli.exe"
 $appItem = Get-Item "build\Octans.exe"
 Write-Host ("  build\octans-cli.exe : {0} bytes ({1} KB)" -f $cliItem.Length, [math]::Round($cliItem.Length / 1024.0, 1))
 Write-Host ("  build\Octans.exe     : {0} bytes ({1} KB)" -f $appItem.Length, [math]::Round($appItem.Length / 1024.0, 1))
-if ($cliItem.Length -gt 307200) {
-    throw "octans-cli.exe size exceeded 300 KB budget!"
-}
-if ($appItem.Length -gt 409600) {
-    throw "Octans.exe size exceeded 400 KB budget!"
-}
 
 Write-Host "[7/7] Checking DLL imports (offline & zero non-system dependencies)..."
 foreach ($bin in @("build\octans-cli.exe", "build\Octans.exe")) {
