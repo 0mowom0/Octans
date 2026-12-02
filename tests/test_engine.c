@@ -4182,6 +4182,79 @@ static void test_v1219_inphic_in10_and_beken(void) {
     ASSERT_EQ_INT(1, wired_hit);
 }
 
+static void test_delux_m618xsd(void) {
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x320Fu;
+    info.pid = 0x221Du;
+    info.usage_page = 0xFF1Cu;
+    info.usage = 0x0092u;
+    info.input_len = 64u;
+    info.output_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_DELUX_M618, first_matching_variant_info(&info));
+
+    info.vid = 0x248Au; info.pid = 0x5B50u; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    ASSERT_EQ_INT((int)VAR_INDEP_DELUX_M618, first_matching_variant_info(&info));
+
+    info.vid = 0x0C45u; info.pid = 0x1007u;
+    ASSERT_EQ_INT((int)VAR_INDEP_DELUX_M618, first_matching_variant_info(&info));
+
+    /* Negative: short output_len or system-exclusive must not match */
+    info.vid = 0x320Fu; info.pid = 0x221Du; info.usage_page = 0xFF1Cu; info.usage = 0x0092u;
+    info.output_len = 32u;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_DELUX_M618);
+    info.output_len = 64u;
+    info.is_system_exclusive = 1;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_DELUX_M618);
+
+    /* Negative: ATK/VGN 320F:5088 must remain VAR_KB_ATK_EVISION */
+    info.is_system_exclusive = 0;
+    info.pid = 0x5088u;
+    ASSERT_EQ_INT((int)VAR_KB_ATK_EVISION, first_matching_variant_info(&info));
+
+    /* Packet builder */
+    uint8_t req[64];
+    octans_proto_build_delux_m618(req);
+    ASSERT_EQ_INT(0x04, req[0]);
+    ASSERT_EQ_INT(0x20, req[1]);
+    ASSERT_EQ_INT(0x00, req[2]);
+    ASSERT_EQ_INT(0x1A, req[3]);
+    ASSERT_EQ_INT(0x06, req[4]);
+
+    /* Parser: discharging, charging, full/clamped, offline, invalid */
+    uint8_t rep[64];
+    memset(rep, 0, sizeof(rep));
+    rep[0] = 0x04u; rep[3] = 0x1Au; rep[8] = 87u; rep[9] = 0x00u;
+    octans_proto_reading_t r;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_delux_m618(rep, sizeof(rep), &r));
+    ASSERT_EQ_INT(1, r.valid);
+    ASSERT_EQ_INT(87, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    rep[8] = 65u; rep[9] = 0x02u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_delux_m618(rep, sizeof(rep), &r));
+    ASSERT_EQ_INT(65, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    rep[8] = 255u; rep[9] = 0x01u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_delux_m618(rep, sizeof(rep), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    rep[8] = 0u; rep[9] = 0x00u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_delux_m618(rep, sizeof(rep), &r));
+    ASSERT_EQ_INT(1, r.offline);
+    ASSERT_EQ_INT(OCTANS_PWR_OFFLINE, r.power_state);
+
+    rep[3] = 0x00u;
+    ASSERT_EQ_INT(0, octans_proto_parse_delux_m618(rep, sizeof(rep), &r));
+    ASSERT_EQ_INT(0, octans_proto_parse_delux_m618(rep, 9u, &r));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4222,6 +4295,7 @@ int main(void) {
     test_aula_sc900_pro_8k();
     test_aula_sc900_removal();
     test_v1224_issues_batch();
+    test_delux_m618xsd();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

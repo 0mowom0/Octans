@@ -208,6 +208,8 @@ int octans_proto_parse_gamesir_sn(const uint8_t *buf, size_t len, octans_proto_r
 int octans_proto_parse_msi_versa(const uint8_t *buf, size_t len, uint16_t pid, octans_proto_reading_t *out);
 int octans_proto_parse_cm_mm712(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_delux_m800(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_delux_m618(uint8_t out64[64]);
+int octans_proto_parse_delux_m618(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_ganss_gs3075t(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_redsquare(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_crociris_x7(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
