@@ -3293,6 +3293,32 @@ int octans_proto_parse_delux_m800(const uint8_t *buf, size_t len, octans_proto_r
     return 1;
 }
 
+void octans_proto_build_delux_m618(uint8_t out64[64]) {
+    if (!out64) return;
+    memset(out64, 0, 64u);
+    out64[0] = 0x04u;
+    out64[1] = 0x20u; /* LE16 sum of out64[3..63] = 0x1A + 0x06 */
+    out64[3] = 0x1Au;
+    out64[4] = 0x06u;
+}
+
+int octans_proto_parse_delux_m618(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 10u) return 0;
+    if (buf[0] != 0x04u || buf[3] != 0x1Au) return 0;
+    if (buf[8] == 0u) {
+        out->offline = 1;
+        out->power_state = OCTANS_PWR_OFFLINE;
+        return 1;
+    }
+    uint8_t pct = (buf[8] > 100u) ? 100u : buf[8];
+    out->battery_percent = (int8_t)pct;
+    out->power_state = (buf[9] != 0u)
+                     ? (pct >= 100u ? OCTANS_PWR_FULL : OCTANS_PWR_CHARGING)
+                     : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
 int octans_proto_parse_ganss_gs3075t(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 27u) return 0;
     size_t o = (buf[0] == 0x00u && len >= 28u && buf[1] == 0x55u) ? 1u : 0u;
@@ -3947,6 +3973,9 @@ int octans_proto_parse_indep(const uint8_t *buf,
         return 1;
     }
 
+    case VAR_INDEP_DELUX_M618:
+        return octans_proto_parse_delux_m618(buf, len, out);
+
     default:
         return 0;
     }
@@ -4008,6 +4037,10 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
           !wstr_contains_ascii_nocase(info->product, "LT75") &&
           !wstr_contains_ascii_nocase(info->product, "F88") &&
           !wstr_contains_ascii_nocase(info->product, "LANGTU")))) {
+        return 0;
+    }
+    if (e->variant == VAR_INDEP_DELUX_M618 &&
+        (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
         return 0;
     }
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
@@ -5954,6 +5987,11 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             memset(req, 0, flen);
             req[0] = 0x0Cu; req[1] = 0x01u; req[2] = 0x20u; req[4] = s_delux_seq++;
             ok = hid_query_feat_parse(&dev, req, flen, 0x0Cu, 4, 50u, 20, octans_proto_parse_delux_m800, out);
+        } else if (e->variant == VAR_INDEP_DELUX_M618 &&
+                   dev.output_len >= 64u && dev.input_len >= 10u && dev.can_read) {
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            octans_proto_build_delux_m618(req);
+            ok = hid_query_out_parse(&dev, req, olen, 5, 250u, 10, octans_proto_parse_delux_m618, out);
         } else if (e->variant == VAR_INDEP_ELECOM_R3 && dev.input_len >= 2u) {
             size_t glen = dev.input_len <= sizeof(resp) ? dev.input_len : 8u;
             int n = octans_hid_get_input_report(&dev, 0x03u, resp, glen);
