@@ -15,6 +15,8 @@
 #include <time.h>
 #include <wchar.h>
 
+static void copy_ascii_to_wide(wchar_t *dst, size_t cap, const char *src);
+
 /* ---- Family 3: Razer 90-byte ---- */
 
 void octans_proto_build_razer90(uint8_t tx_id, uint8_t cmd_id, uint8_t out91[91]) {
@@ -2476,19 +2478,39 @@ int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_r
     uint8_t sub = buf[3];
     uint8_t raw = buf[4];
 
-    const wchar_t *known_name = NULL;
-    switch (dev_id) {
-        case 0x55u: known_name = L"Attack Shark X11"; break;
-        case 0x10u: known_name = L"Attack Shark R1"; break;
-        case 0x85u: known_name = L"Attack Shark X6"; break;
-        case 0x4Du: known_name = L"Attack Shark X3"; break;
-        case 0x4Eu: known_name = L"Attack Shark X3 Max"; break;
-        case 0xBEu: known_name = L"Attack Shark X11 Pro"; break;
-        case 0x07u: known_name = L"Attack Shark X11 SE"; break;
-        case 0x95u: case 0x90u: case 0x93u: case 0x99u:
-            known_name = L"Inphic In9 Pro"; break;
-        default: break;
+    static const struct {
+        uint8_t id;
+        char brand;
+        char model[10];
+    } k_beken_models[] = {
+        {0x55u, 'A', "X11"},
+        {0x10u, 'A', "R1"},
+        {0x85u, 'A', "X6"},
+        {0x4Du, 'A', "X3"},
+        {0x4Eu, 'A', "X3 Max"},
+        {0xBEu, 'A', "X11 Pro"},
+        {0x07u, 'A', "X11 SE"},
+        {0x41u, 'I', "IN6"},
+        {0x42u, 'I', "IN9"},
+        {0x71u, 'I', "IN10 Pro"},
+        {0x72u, 'I', "IN10 3D"},
+        {0x73u, 'I', "IN10R Max"},
+        {0x74u, 'I', "IN10 Max"},
+        {0x90u, 'I', "IN9 Ultra"},
+        {0x92u, 'I', "IN6 SE"},
+        {0x93u, 'I', "IN10"},
+        {0x95u, 'I', "In9 Pro"},
+        {0x98u, 'I', "IN10R"},
+        {0x99u, 'I', "INX"},
+    };
+    size_t match_idx = sizeof(k_beken_models) / sizeof(k_beken_models[0]);
+    for (size_t i = 0; i < sizeof(k_beken_models) / sizeof(k_beken_models[0]); ++i) {
+        if (k_beken_models[i].id == dev_id) {
+            match_idx = i;
+            break;
+        }
     }
+    int known_name = (match_idx < sizeof(k_beken_models) / sizeof(k_beken_models[0]));
 
     uint8_t pct = 0;
     int chg = 0;
@@ -2524,8 +2546,10 @@ int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_r
     if (known_name && (!out->name[0] ||
         wstr_contains_ascii_nocase(out->name, "Wireless Mouse") ||
         wstr_contains_ascii_nocase(out->name, "2.4G"))) {
-        wcsncpy(out->name, known_name, 63);
-        out->name[63] = L'\0';
+        const char *pfx = (k_beken_models[match_idx].brand == 'A') ? "Attack Shark " : "Inphic ";
+        copy_ascii_to_wide(out->name, 64, pfx);
+        size_t plen = wcslen(out->name);
+        copy_ascii_to_wide(out->name + plen, 64u - plen, k_beken_models[match_idx].model);
     }
     out->valid = 1;
     return 1;
@@ -4196,6 +4220,20 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
             }
         }
     }
+    if (e->variant == VAR_INDEP_BEKEN_PUSH) {
+        /* Inphic 1D57:FA65 rev 0x16 uses UP=0x000A for push and UP=0xFF00 for config write;
+         * only rev 0x18 reads status push from UP=0xFF00 (verified in Inphic.exe 0x409E20/0x40A370). */
+        if (up == 0xFF00u && pid == 0xFA65u && info->version != 0u && (info->version & 0xFFu) != 0x18u) {
+            return 0;
+        }
+        /* Wired 0x1D57:0xFFFF fallback excludes explicit wireless/wired PIDs to avoid double-waiting. */
+        if (pid == 0xFFFFu &&
+            (info->pid == 0xFA60u || info->pid == 0xFA62u || info->pid == 0xFA65u ||
+             info->pid == 0xFA50u || info->pid == 0xFA55u || info->pid == 0xFA56u ||
+             info->pid == 0xFA61u)) {
+            return 0;
+        }
+    }
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
     return 1;
 }
@@ -4436,6 +4474,11 @@ static int run_passive_listen_live(const proto_entry_t *e,
         dur = 800u;
     } else if (is_ps_bt && dur < 500u) {
         dur = 500u;
+    }
+    /* Beken 0x1D57 passive push (Inphic IN10 / In9 Pro / Attack Shark) emits a 2.0 s heartbeat.
+     * Wait out one full period + margin (returns immediately once the first valid push arrives). */
+    if (e->family == FAM_INDEP && e->variant == VAR_INDEP_BEKEN_PUSH && dur < 2300u) {
+        dur = 2300u;
     }
     ULONGLONG deadline = GetTickCount64() + (ULONGLONG)dur;
     while (GetTickCount64() < deadline) {
