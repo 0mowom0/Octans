@@ -4392,6 +4392,99 @@ static void test_v1225_issues_batch(void) {
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
 }
 
+static void test_v1226_aj199_eweadn_a5_and_audit(void) {
+    octans_hid_info_t info;
+    octans_proto_reading_t r;
+
+    /* 1. #35 AJAZZ AJ199: 25A7:FA7C (2.4G) & 25A7:FA7B (Wired) unified name -> single card merge */
+    const proto_entry_t *e_wl = NULL, *e_wd = NULL;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        uint16_t vid = octans_dec16(g_protocols[i].vid, 1u);
+        uint16_t pid = octans_dec16(g_protocols[i].pid, 2u);
+        if (vid == 0x25A7u && g_protocols[i].variant == VAR_COMPX_B_FEATURE) {
+            if (pid == 0xFA7Cu) e_wl = &g_protocols[i];
+            if (pid == 0xFA7Bu) e_wd = &g_protocols[i];
+        }
+    }
+    ASSERT_TRUE(e_wl != NULL && e_wd != NULL);
+    ASSERT_TRUE(strcmp(e_wl->name, "AJAZZ AJ199") == 0);
+    ASSERT_TRUE(strcmp(e_wd->name, "AJAZZ AJ199") == 0);
+
+    octans_merge_state_t ms;
+    octans_merge_init(&ms);
+    octans_proto_reading_t aj_rs[2];
+    octans_reading_init(&aj_rs[0]);
+    aj_rs[0].vid = 0x25A7u; aj_rs[0].pid = 0xFA7Cu;
+    aj_rs[0].kind = OCTANS_DEV_MOUSE; aj_rs[0].conn = OCTANS_CONN_DONGLE_24G;
+    wcscpy(aj_rs[0].brand, L"AJAZZ"); wcscpy(aj_rs[0].name, L"AJAZZ AJ199");
+    strcpy(aj_rs[0].stable_id, "25a7:vid_25a7&pid_fa7c");
+    aj_rs[0].battery_percent = 82; aj_rs[0].power_state = OCTANS_PWR_DISCHARGING; aj_rs[0].valid = 1;
+
+    octans_reading_init(&aj_rs[1]);
+    aj_rs[1].vid = 0x25A7u; aj_rs[1].pid = 0xFA7Bu;
+    aj_rs[1].kind = OCTANS_DEV_MOUSE; aj_rs[1].conn = OCTANS_CONN_WIRED;
+    wcscpy(aj_rs[1].brand, L"AJAZZ"); wcscpy(aj_rs[1].name, L"AJAZZ AJ199");
+    strcpy(aj_rs[1].stable_id, "25a7:vid_25a7&pid_fa7b");
+    aj_rs[1].battery_percent = 85; aj_rs[1].power_state = OCTANS_PWR_CHARGING; aj_rs[1].valid = 1;
+
+    octans_merge_apply(&ms, aj_rs, 2, 1000);
+    octans_device_view_t aj_views[4];
+    size_t aj_cnt = octans_merge_export(&ms, aj_views, 4);
+    ASSERT_EQ_INT(1, (int)aj_cnt);
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, aj_views[0].conn);
+    ASSERT_EQ_INT(85, aj_views[0].battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, aj_views[0].power_state);
+
+    /* 2. EWEADN A5 / A5 Pro / A5 Ultra (BYCOMBO4 CDevG5MS: 258A:0138 2.4G / 0136 Wired, 520B Feature 0x09) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x258Au; info.pid = 0x0138u; info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    info.feature_len = 520u; info.input_len = 8u;
+    ASSERT_EQ_INT((int)VAR_INDEP_BYCOMBO_G5MS, first_matching_variant_info(&info));
+    info.pid = 0x0136u;
+    ASSERT_EQ_INT((int)VAR_INDEP_BYCOMBO_G5MS, first_matching_variant_info(&info));
+    /* Non-520B feature must NOT match VAR_INDEP_BYCOMBO_G5MS */
+    info.feature_len = 20u;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_BYCOMBO_G5MS);
+
+    uint8_t g5_req[520];
+    octans_proto_build_bycombo_g5ms(0x07u, 0x00u, g5_req, sizeof(g5_req));
+    ASSERT_EQ_INT(0x09, g5_req[0]);
+    ASSERT_EQ_INT(0x09, g5_req[1]); /* 0x07 + 0x00 + 0x01 + 0x01 */
+    ASSERT_EQ_INT(0x07, g5_req[2]);
+    octans_proto_build_bycombo_g5ms(0x09u, 0x01u, g5_req, sizeof(g5_req));
+    ASSERT_EQ_INT(0x09, g5_req[0]);
+    ASSERT_EQ_INT(0x0C, g5_req[1]); /* 0x09 + 0x01 + 0x01 + 0x01 */
+    ASSERT_EQ_INT(0x09, g5_req[2]);
+
+    uint8_t g5_resp[16];
+    memset(g5_resp, 0, sizeof(g5_resp));
+    g5_resp[0] = 0x09u; g5_resp[2] = 0x09u; g5_resp[8] = 74u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_bycombo_g5ms(g5_resp, sizeof(g5_resp), 0, &r));
+    ASSERT_EQ_INT(74, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_WIRED;
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(g5_resp, sizeof(g5_resp), VAR_INDEP_BYCOMBO_G5MS, &r));
+    ASSERT_EQ_INT(74, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    g5_resp[8] = 100u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_bycombo_g5ms(g5_resp, sizeof(g5_resp), 1, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    g5_resp[8] = 0u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_bycombo_g5ms(g5_resp, sizeof(g5_resp), 0, &r));
+
+    /* 3. Valkyrie 249A:5C2E / 249A:5E2E wired audit fix */
+    ASSERT_EQ_INT((int)VAR_EWEADN_0X30, first_matching_variant(0x249Au, 0x5C2Eu, 0xFF01u, 0x0010u, -1));
+    ASSERT_EQ_INT((int)VAR_EWEADN_0X30, first_matching_variant(0x249Au, 0x5E2Eu, 0xFF01u, 0x0010u, -1));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4434,6 +4527,7 @@ int main(void) {
     test_v1224_issues_batch();
     test_delux_m618xsd();
     test_v1225_issues_batch();
+    test_v1226_aj199_eweadn_a5_and_audit();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

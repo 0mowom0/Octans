@@ -1,9 +1,9 @@
 {
-  "version": "1.2.25",
-  "notes": "v1.2.25：合入社区 PR（英菲克 IN10 全系与 2.0s Beken 推送监听、多彩 M618XSD）；新增狼蛛 AULA F98Pro V3、瓦尔基里 VK75/VK99、黑爵 AJ199、达尔优 A98（260D:0037 TG 协议）与迈从 R9（3837:6013）适配；修复仁魔 RAWM SA-MH01 长包截断问题，支持有线/无线同型号自动合并单卡，新增跨进程 HID 轮询互斥锁并强化升级时旧进程清理（覆盖 84 家品牌，1679 项单测 100% 通过）。",
-  "sha256": "D61762919E28352F5919B1388BD71C21C41C29BE627605E3BEACF8257926CE84",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.25/Octans-Setup-v1.2.25.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.25/Octans-Setup-v1.2.25.exe",
+  "version": "1.2.26",
+  "notes": "v1.2.26：新增前行者 EWEADN A5 / A5 Pro / A5 Ultra（258A:0138 / 0136，BYCOMBO4 520B Feature 0x09 协议）适配；修复黑爵 AJAZZ AJ199（#35）有线与 2.4G 同在时因 USB 产品名不一致导致的双卡显示问题；补齐瓦尔基里 249A:5C2E/5E2E 条目，清理外设清单中的不支持项与低置信度网页驱动项并补全 IQUNIX（覆盖 83 家品牌，1707 项单测 100% 通过）。",
+  "sha256": "B22DCA998794B9455A65689621060DB2216958FF73252490E249EC2C9EEF733F",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.26/Octans-Setup-v1.2.26.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.26/Octans-Setup-v1.2.26.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

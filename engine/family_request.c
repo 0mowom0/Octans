@@ -3504,6 +3504,34 @@ int octans_proto_parse_delux_m618(const uint8_t *buf, size_t len, octans_proto_r
     return 1;
 }
 
+void octans_proto_build_bycombo_g5ms(uint8_t cmd, uint8_t sub, uint8_t *out_buf, size_t len) {
+    if (!out_buf || len < 9u) return;
+    memset(out_buf, 0, len);
+    out_buf[0] = 0x09u;
+    out_buf[2] = cmd;
+    out_buf[3] = sub;
+    out_buf[4] = 0x01u;
+    out_buf[5] = 0x00u;
+    out_buf[6] = 0x01u;
+    out_buf[7] = 0x00u;
+    uint8_t sum = 0u;
+    for (size_t i = 2u; i < len; ++i) sum = (uint8_t)(sum + out_buf[i]);
+    out_buf[1] = sum;
+}
+
+int octans_proto_parse_bycombo_g5ms(const uint8_t *buf, size_t len, int is_wired, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 9u) return 0;
+    if (buf[0] != 0x09u || buf[2] != 0x09u) return 0;
+    uint8_t pct = buf[8];
+    if (pct < 1u || pct > 100u) return 0;
+    out->battery_percent = (int8_t)pct;
+    out->power_state = is_wired
+                     ? (pct >= 100u ? OCTANS_PWR_FULL : OCTANS_PWR_CHARGING)
+                     : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
 int octans_proto_parse_ganss_gs3075t(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 27u) return 0;
     size_t o = (buf[0] == 0x00u && len >= 28u && buf[1] == 0x55u) ? 1u : 0u;
@@ -4167,6 +4195,9 @@ int octans_proto_parse_indep(const uint8_t *buf,
     case VAR_INDEP_DELUX_M618:
         return octans_proto_parse_delux_m618(buf, len, out);
 
+    case VAR_INDEP_BYCOMBO_G5MS:
+        return octans_proto_parse_bycombo_g5ms(buf, len, out->conn == OCTANS_CONN_WIRED, out);
+
     default:
         return 0;
     }
@@ -4305,6 +4336,10 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
         return 0;
     }
+    if (e->variant == VAR_INDEP_BYCOMBO_G5MS &&
+        (info->is_system_exclusive || info->feature_len < 519u || info->feature_len > 520u)) {
+        return 0;
+    }
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
     return 1;
 }
@@ -4338,7 +4373,9 @@ static void init_reading_from_entry(const proto_entry_t *e,
         if (info->product[0] &&
             e->variant != VAR_INDEP_CHAOS_M2 &&
             e->variant != VAR_INDEP_AULA_SC900 &&
-            e->variant != VAR_INDEP_RAWM_JSON) {
+            e->variant != VAR_INDEP_RAWM_JSON &&
+            !(info->vid == 0x25A7u && (info->pid == 0xFA7Cu || info->pid == 0xFA7Bu) &&
+              e->variant == VAR_COMPX_B_FEATURE)) {
             wcsncpy(r->name, info->product, 63);
             r->name[63] = L'\0';
         } else {
@@ -6573,6 +6610,33 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                             ok = 1;
                             break;
                         }
+                    }
+                }
+            }
+        } else if (e->variant == VAR_INDEP_BYCOMBO_G5MS &&
+                   dev.feature_len >= 519u && dev.feature_len <= 520u) {
+            uint8_t g5_req[520];
+            uint8_t g5_resp[520];
+            size_t flen = dev.feature_len;
+            int is_wired = (e->flags & PROTO_F_WIRED) != 0;
+            int online = 1;
+            if (!is_wired) {
+                octans_proto_build_bycombo_g5ms(0x07u, 0x00u, g5_req, flen);
+                if (octans_hid_set_feature(&dev, g5_req, flen) == 0) {
+                    Sleep(20u);
+                    int n = octans_hid_get_feature(&dev, 0x09u, g5_resp, flen);
+                    if (n >= 9 && g5_resp[0] == 0x09u && g5_resp[2] == 0x07u && g5_resp[8] == 0u) {
+                        online = 0;
+                    }
+                }
+            }
+            if (online) {
+                octans_proto_build_bycombo_g5ms(0x09u, 0x01u, g5_req, flen);
+                if (octans_hid_set_feature(&dev, g5_req, flen) == 0) {
+                    Sleep(20u);
+                    int n = octans_hid_get_feature(&dev, 0x09u, g5_resp, flen);
+                    if (n >= 9 && octans_proto_parse_bycombo_g5ms(g5_resp, (size_t)n, is_wired, out)) {
+                        ok = 1;
                     }
                 }
             }
