@@ -288,7 +288,7 @@ static HICON RenderTrayIcon(
                 if (!tb_dark && !IsDeviceMuted(*dev) && dev->battery_percent >= 0) {
                     if (dev->power_state == OCTANS_PWR_CHARGING || dev->power_state == OCTANS_PWR_FULL || dev->battery_percent > 40) {
                         num_col = HexColor(0x149B38, 1.0f);
-                    } else if (dev->is_low_battery || dev->battery_percent <= 20) {
+                    } else if (dev->is_low_battery || dev->battery_percent <= 10) {
                         num_col = HexColor(0xDC2620, 1.0f);
                     } else {
                         num_col = HexColor(0xD97706, 1.0f);
@@ -945,6 +945,46 @@ void TrayReleaseRenderCache() {
     g_tray.round_stroke.Reset();
     g_tray.dwrite_factory.Reset();
     g_tray.d2d_factory.Reset();
+}
+
+void TrayShowWarningBalloon(const char *preferred_device_id, const wchar_t *title, const wchar_t *body) {
+    if (!g_tray.host_hwnd || !title || !body || !body[0]) return;
+
+    int slot_idx = -1;
+    if (preferred_device_id && preferred_device_id[0]) {
+        for (size_t i = 0; i < MAX_DEVICES; ++i) {
+            if (g_tray.slots[i].active && strcmp(g_tray.slots[i].device_id, preferred_device_id) == 0) {
+                slot_idx = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    if (slot_idx < 0) {
+        for (size_t i = 0; i < MAX_DEVICES; ++i) {
+            if (g_tray.slots[i].active) {
+                slot_idx = static_cast<int>(i);
+                break;
+            }
+        }
+    }
+    if (slot_idx < 0) return;
+
+    const TraySlot &slot = g_tray.slots[slot_idx];
+    NOTIFYICONDATAW nid = {};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = g_tray.host_hwnd;
+    nid.uID = slot.uid;
+    nid.uFlags = NIF_INFO;
+    if (slot.use_guid) {
+        nid.uFlags |= NIF_GUID;
+        nid.guidItem = slot.guid;
+    }
+    nid.dwInfoFlags = NIIF_WARNING | NIIF_RESPECT_QUIET_TIME;
+    wcsncpy(nid.szInfoTitle, title, 63);
+    nid.szInfoTitle[63] = L'\0';
+    wcsncpy(nid.szInfo, body, 255);
+    nid.szInfo[255] = L'\0';
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
 } /* namespace octans_ui */

@@ -86,7 +86,7 @@ static void FillMockDevices(MockBackend &m) {
         d.battery_percent = 16;
         d.voltage_mv = 3580;
         d.signal_percent = 91;
-        d.is_low_battery = 1;
+        d.is_low_battery = 0;
         d.is_estimated = 0;
         d.updated_ms = now;
     }
@@ -238,7 +238,7 @@ static void DemoSimulateDrainCharge() {
 
         g_mock.pool[3].battery_percent = 18;
         g_mock.pool[3].voltage_mv = 3600;
-        g_mock.pool[3].is_low_battery = 1;
+        g_mock.pool[3].is_low_battery = 0;
     } else {
         g_mock.pool[0].battery_percent = 78;
         g_mock.pool[0].voltage_mv = 4050;
@@ -250,7 +250,7 @@ static void DemoSimulateDrainCharge() {
 
         g_mock.pool[2].battery_percent = 16;
         g_mock.pool[2].voltage_mv = 3580;
-        g_mock.pool[2].is_low_battery = 1;
+        g_mock.pool[2].is_low_battery = 0;
 
         g_mock.pool[3].battery_percent = 64;
         g_mock.pool[3].voltage_mv = 3920;

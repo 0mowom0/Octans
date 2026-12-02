@@ -374,7 +374,7 @@ static void ComputeLayoutMetrics() {
 
     if (count <= 1) {
         cols = 1;
-        grid_w = kCardW + (st.update_available ? 108.0f : 76.0f); /* Consistent 1-device width & header clearance */
+        grid_w = kCardW + ((st.auto_check_updates && st.update_available) ? 108.0f : 76.0f); /* Consistent 1-device width & header clearance */
         g_panel.logical_w = kPanelPadX * 2.0f + grid_w;
         grid_content_h = (count == 0 && st.demo_hooks.on_action != nullptr) ? 116.0f : kCardH;
         grid_view_h = grid_content_h;
@@ -409,7 +409,7 @@ static void ComputeLayoutMetrics() {
     g_panel.more_btn_rc = MakeRect(more_r - btn_sz, btn_y, more_r, btn_y + btn_sz);
     float ref_r = g_panel.more_btn_rc.left - 4.0f;
     g_panel.refresh_btn_rc = MakeRect(ref_r - btn_sz, btn_y, ref_r, btn_y + btn_sz);
-    if (st.update_available && st.scan_phase == SCAN_IDLE && !(st.demo_hooks.on_action != nullptr)) {
+    if (st.auto_check_updates && st.update_available && st.scan_phase == SCAN_IDLE && !(st.demo_hooks.on_action != nullptr)) {
         float pill_w = 54.0f;
         float pill_h = 21.0f;
         float pill_r = g_panel.refresh_btn_rc.left - 6.0f;
@@ -650,7 +650,7 @@ static void FormatSubLabel(const octans_device_view_t &d, wchar_t *buf, size_t c
         buf[cap - 1] = L'\0';
         return;
     }
-    if (d.is_low_battery || (d.battery_percent >= 0 && d.battery_percent <= 20)) {
+    if (d.is_low_battery || (d.battery_percent >= 0 && d.battery_percent <= 10)) {
         *semantic_kind = 1;
         if (conn[0]) _snwprintf(buf, cap - 1, L"%ls \u00b7 \u4f4e\u7535\u91cf", conn);
         else _snwprintf(buf, cap - 1, L"\u4f4e\u7535\u91cf");
@@ -1389,7 +1389,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
             FormatTooltipDetail(td, tip_text, 160);
             set_col(pal.text_primary, ClampF(g_panel.tooltip_t, 0.0f, 1.0f) * 0.92f);
             ctx->DrawText(tip_text, static_cast<UINT32>(wcslen(tip_text)), g_panel.fmt_tooltip.Get(), ftr, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        } else if (g_panel.hover_header_btn == 4 && st.update_available) {
+        } else if (g_panel.hover_header_btn == 4 && st.auto_check_updates && st.update_available) {
             wchar_t vw[32] = {};
             MultiByteToWideChar(CP_UTF8, 0, st.update_version, -1, vw, 32);
             wchar_t up_hint[96] = {};

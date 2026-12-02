@@ -581,7 +581,21 @@ static void test_merge_json_and_abi(void) {
     ASSERT_EQ_INT(1, n);
     ASSERT_EQ_INT(19, views[0].battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
+    ASSERT_EQ_INT(0, views[0].is_low_battery);
+
+    /* Low-battery red threshold is <= 10% (11% = normal/mid, 10% = low) */
+    batch[1].battery_percent = 11;
+    octans_merge_apply(&m, &batch[1], 1, 1500ULL);
+    n = octans_merge_export(&m, views, 4);
+    ASSERT_EQ_INT(0, views[0].is_low_battery);
+    batch[1].battery_percent = 10;
+    octans_merge_apply(&m, &batch[1], 1, 2000ULL);
+    n = octans_merge_export(&m, views, 4);
     ASSERT_EQ_INT(1, views[0].is_low_battery);
+    batch[1].battery_percent = 19;
+    octans_merge_apply(&m, &batch[1], 1, 2500ULL);
+    n = octans_merge_export(&m, views, 4);
+    ASSERT_EQ_INT(0, views[0].is_low_battery);
 
     /* Sleep retention preserves last battery % within 300s */
     octans_proto_reading_t sleep_r;
@@ -3468,10 +3482,15 @@ static void test_v1219_bugs_keychron_sc580_rk_atk(void) {
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(f99_dis, sizeof(f99_dis), 0, &r));
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
-    f99_dis[5] = 100u; f99_dis[6] = 0x01u; f99_dis[19] = octans_crc_sum_range(f99_dis, 0u, 18u);
+    f99_dis[5] = 100u; f99_dis[6] = 0x11u; f99_dis[19] = octans_crc_sum_range(f99_dis, 0u, 18u);
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(f99_dis, sizeof(f99_dis), 0, &r));
     ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    /* #27 LEOBOG A75: unplugged at 100% (flags=0x01, chg=0) must NOT falsely show FULL/charging */
+    f99_dis[5] = 100u; f99_dis[6] = 0x01u; f99_dis[19] = octans_crc_sum_range(f99_dis, 0u, 18u);
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(f99_dis, sizeof(f99_dis), 0, &r));
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
     f99_dis[19] ^= 0xFFu; /* corrupted checksum rejected */
     ASSERT_EQ_INT(0, octans_proto_parse_mchose_by(f99_dis, sizeof(f99_dis), 0, &r));
 
@@ -3778,6 +3797,98 @@ static void test_v1221_issues_batch(void) {
     ASSERT_EQ_INT((int)VAR_INDEP_BEITONG_KP40, first_matching_variant(0x20BCu, 0x5128u, 0x00FFu, 0x0003u, 1));
 }
 
+static void test_v1222_issues_batch(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. #24 CHAOS M1/M1 PRO/M2 PRO/M3 PRO (before 1915:FFFF Darmoshark wildcard) */
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x540Cu, 0xFF0Au, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x540Bu, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x541Cu, 0xFF0Au, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x520Cu, 0xFF0Au, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x530Bu, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_INDEP_CHAOS_M2, first_matching_variant(0x1915u, 0x550Cu, 0xFF0Au, 0x0001u, 1));
+    /* Non-CHAOS 0x1915 still matches Darmoshark wildcard */
+    ASSERT_EQ_INT((int)VAR_INDEP_DARMOSHARK_NORDIC, first_matching_variant(0x1915u, 0x1234u, 0xFF0Au, 0x0001u, 1));
+
+    uint8_t ch_24g[65] = {0x02, 0x03, 75u, 0xAA, 0xBB}; /* stale residue at [3..4] ignored */
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_DONGLE_24G;
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ch_24g, sizeof(ch_24g), VAR_INDEP_CHAOS_M2, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    uint8_t ch_dpi[65] = {0x02, 0x02, 0x20, 0x03}; /* DPI1=800 */
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_DONGLE_24G;
+    ASSERT_EQ_INT(0, octans_proto_parse_indep(ch_dpi, sizeof(ch_dpi), VAR_INDEP_CHAOS_M2, &r));
+    r.conn = OCTANS_CONN_WIRED;
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ch_dpi, sizeof(ch_dpi), VAR_INDEP_CHAOS_M2, &r));
+    ASSERT_EQ_INT(-1, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 2. #26 iKF V11 Pro 7.1 (XearONE.exe CM002X1.Inf -> VAR_INDEP_MCHOSE_V9 55 65) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x0D8Cu; info.pid = 0x0334u; info.usage_page = 0xFF00u;
+    info.output_len = 64u; info.input_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+    info.vid = 0x20F8u; info.pid = 0xA962u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+    info.vid = 0x0E6Au; info.pid = 0x0110u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+    /* Consumer control (output_len < 64) rejected */
+    info.output_len = 4u;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_MCHOSE_V9);
+
+    /* 3. #15 LANGTU LT95 / LT75 / LT75 Pro / F88 desktop driver (00 20 01 ... 21 -> 20 01 00 <pct>) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.usage_page = 0xFF00u; info.interface_num = 3;
+    wcsncpy(info.product, L"LT95PRO-2.4G", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    info.vid = 0x0C45u; info.pid = 0x8009u; info.interface_num = 2;
+    wcsncpy(info.product, L"LT95PRO-USB", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    /* Non-LANGTU 05AC:024F (e.g. GANSS GS3104T PRO) must NOT match VAR_INDEP_LANGTU_20 */
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.interface_num = 3;
+    wcsncpy(info.product, L"GS3104T-PRO 2.4G", 63);
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+
+    uint8_t lt_rep[33] = {0x00, 0x20, 0x01, 0x00, 88u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(lt_rep, sizeof(lt_rep), VAR_INDEP_LANGTU_20, &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    uint8_t lt_rep_no0[32] = {0x20, 0x01, 0x00, 64u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(lt_rep_no0, sizeof(lt_rep_no0), VAR_INDEP_LANGTU_20, &r));
+    ASSERT_EQ_INT(64, r.battery_percent);
+    lt_rep[4] = 0u;
+    ASSERT_EQ_INT(0, octans_proto_parse_indep(lt_rep, sizeof(lt_rep), VAR_INDEP_LANGTU_20, &r));
+
+    /* 4. #28 Rapoo VT9 / Rapoo Gaming Device: transient missed poll (<120s) must NOT falsely show SLEEPING */
+    octans_merge_state_t mr;
+    octans_merge_init(&mr);
+    octans_proto_reading_t rp;
+    octans_reading_init(&rp);
+    rp.valid = 1;
+    rp.vid = 0x24AEu; rp.pid = 0x185Au;
+    rp.kind = OCTANS_DEV_MOUSE; rp.conn = OCTANS_CONN_DONGLE_24G;
+    rp.power_state = OCTANS_PWR_DISCHARGING; rp.battery_percent = 93;
+    wcscpy(rp.brand, L"Rapoo"); wcscpy(rp.name, L"Rapoo Gaming Device");
+    strcpy(rp.stable_id, "24ae:rapoo_vt9");
+    octans_merge_apply(&mr, &rp, 1, 1000ULL);
+    octans_device_view_t views[4];
+    /* 15s later: missed passive window -> stays DISCHARGING */
+    octans_merge_apply(&mr, NULL, 0, 16000ULL);
+    ASSERT_EQ_INT(1, octans_merge_export(&mr, views, 4));
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, views[0].power_state);
+    ASSERT_EQ_INT(93, views[0].battery_percent);
+    /* 130s later: genuinely asleep -> transitions to SLEEPING */
+    octans_merge_apply(&mr, NULL, 0, 131000ULL);
+    ASSERT_EQ_INT(1, octans_merge_export(&mr, views, 4));
+    ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, views[0].power_state);
+    ASSERT_EQ_INT(93, views[0].battery_percent);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3812,6 +3923,7 @@ int main(void) {
     test_v1219_bugs_keychron_sc580_rk_atk();
     test_v1220_mchose_gamesir_weikav();
     test_v1221_issues_batch();
+    test_v1222_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

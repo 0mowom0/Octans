@@ -60,6 +60,11 @@ enum MenuMode : uint8_t {
 static constexpr float kDefaultTrayScale = 0.50f;
 static constexpr float kMaxTrayScale     = 1.50f;
 
+static constexpr int kDefaultLowBatteryAlertPct = 10;
+static constexpr int kMinAlertPct               = 1;
+static constexpr int kMaxAlertPct               = 50;
+static constexpr int kAlertHysteresisPct        = 5;
+
 /* Minimal zero-overhead COM smart pointer (no WRL/STL dependency). */
 template <typename T>
 class ComPtr {
@@ -284,7 +289,7 @@ struct UiState {
     DWORD ui_thread_id = 0;
     bool initialized = false;
     bool com_initialized = false;
-    bool is_dark = true;
+    bool is_dark = false;
     bool modal_open = false;
     bool is_scanning = false;
     bool initial_scan_done = false;
@@ -294,13 +299,13 @@ struct UiState {
     bool refresh_pending = false;
     uint64_t last_inactive_hide_ms = 0;
     TrayStyle tray_style = TRAY_STYLE_OCTANS;
-    float tray_scale = kDefaultTrayScale;
+    float tray_scale = 0.0f;
     bool has_custom_panel_pos = false;
     int custom_panel_x = 0;
     int custom_panel_y = 0;
 
     /* Lightweight daily background version check (read-only, user-toggleable) */
-    bool auto_check_updates = true;
+    bool auto_check_updates = false;
     uint64_t last_update_check_sec = 0;
     bool update_available = false;
     bool update_check_running = false;
@@ -336,16 +341,35 @@ struct UiState {
     size_t kind_override_count = 0;
     octans_device_kind_t raw_kinds[MAX_DEVICES] = {};
 
+    /* Per-device low-battery alert settings persisted under [DeviceAlerts] in config.ini. */
+    struct DeviceAlertConfig {
+        char id[64];
+        uint8_t enabled;   /* 1 = enabled, 0 = disabled */
+        uint8_t threshold; /* 1..50 (default 10) */
+    };
+    DeviceAlertConfig alert_configs[MAX_DEVICES] = {};
+    size_t alert_config_count = 0;
+
+    /* Per-device in-memory low-battery alert latch (prevents repeated popups until recharged). */
+    struct DeviceAlertLatch {
+        char id[64];
+        bool alerted;
+    };
+    DeviceAlertLatch alert_latches[MAX_DEVICES] = {};
+    size_t alert_latch_count = 0;
+
     DemoMenuHooks demo_hooks = {};
 };
 
 UiState &GetState();
 
-/* Multi-pin, hidden & custom icon helpers */
+/* Multi-pin, hidden, custom icon & per-device alert helpers */
 bool IsDevicePinned(const UiState &st, const char *device_id);
 bool IsDeviceHidden(const UiState &st, const char *device_id);
 bool HasDeviceKindOverride(const UiState &st, const char *device_id);
 octans_device_kind_t GetDeviceKindOverride(const UiState &st, const char *device_id);
+bool IsDeviceAlertEnabled(const UiState &st, const char *device_id);
+int GetDeviceAlertThreshold(const UiState &st, const char *device_id);
 size_t CountActivePinnedDevices(const UiState &st);
 
 /* Shared controller actions called by panel & tray. */
@@ -354,6 +378,7 @@ void ActionTriggerFullScan();
 void ActionTogglePinDevice(const char *device_id);
 void ActionRemoveDevice(const char *device_id);
 void ActionSetDeviceKind(const char *device_id, octans_device_kind_t kind);
+void ActionSetDeviceAlert(const char *device_id, bool enabled, int threshold);
 void ActionShowContextMenu(int screen_x, int screen_y, int clicked_device_index, MenuMode mode);
 void ActionPromptRenameDevice(int device_index);
 void ActionToggleTrayStyle(TrayStyle style);

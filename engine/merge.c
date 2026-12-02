@@ -368,7 +368,7 @@ void octans_merge_apply(octans_merge_state_t *m,
             s->view.voltage_mv = r->voltage_mv;
             s->view.signal_percent = r->signal_percent;
             s->view.is_estimated = r->is_estimated;
-            s->view.is_low_battery = (r->battery_percent >= 0 && r->battery_percent <= 20) ? 1u : 0u;
+            s->view.is_low_battery = (r->battery_percent >= 0 && r->battery_percent <= 10) ? 1u : 0u;
             s->view.updated_ms = now_ms;
 
             if (r->name[0]) {
@@ -420,7 +420,12 @@ void octans_merge_apply(octans_merge_state_t *m,
             if (!is_bt_id(m->slots[i].view.id) &&
                 m->slots[i].last_valid_ms > 0 &&
                 (now_ms - m->slots[i].last_valid_ms) <= OCTANS_ASLEEP_KEEP_MS) {
-                m->slots[i].view.power_state = OCTANS_PWR_SLEEPING;
+                /* Rapoo 2.4G mice (passive Report 0x07 push & Gen-1 0xBA) can miss single 15s poll windows
+                 * while actively moving; wait 120s without a valid report before flipping to SLEEPING. */
+                if (!(m->slots[i].view.vid == 0x24AEu &&
+                      (now_ms - m->slots[i].last_valid_ms) < 120000ULL)) {
+                    m->slots[i].view.power_state = OCTANS_PWR_SLEEPING;
+                }
             } else {
                 m->slots[i].in_use = 0;
             }

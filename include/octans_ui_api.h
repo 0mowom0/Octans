@@ -65,7 +65,7 @@ typedef struct octans_device_view {
     int8_t battery_percent;            /**< 0..100, or -1 if unknown/unavailable. */
     uint16_t voltage_mv;               /**< Millivolts, or 0 if unavailable. */
     int8_t signal_percent;             /**< 0..100 RF signal quality, or -1 if unavailable. */
-    uint8_t is_low_battery;            /**< 1 if battery_percent >= 0 && <= 20, else 0. */
+    uint8_t is_low_battery;            /**< 1 if battery_percent >= 0 && <= 10, else 0. */
     uint8_t is_estimated;              /**< 1 if derived from voltage curve or coarse step. */
     uint64_t updated_ms;               /**< GetTickCount64() timestamp of last valid sample. */
 } octans_device_view_t;

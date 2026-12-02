@@ -107,8 +107,8 @@ bool IsDeviceMuted(const octans_device_view_t &dev) {
 
 D2D1_COLOR_F GetDeviceAccentColor(const octans_device_view_t &dev, const ThemePalette &pal, TrayStyle style) {
     /* Unified semantic thresholds across ALL 3 styles (Octans / Nebula / Pulsar):
-     *   <= 20%     : Red    (#FF3B30 / #FF453A, liquid #FF5C6C)
-     *   21% .. 40% : Orange (#FF9500 / #FF9F0A, liquid #FFC233)
+     *   <= 10%     : Red    (#FF3B30 / #FF453A, liquid #FF5C6C)
+     *   11% .. 40% : Orange (#FF9500 / #FF9F0A, liquid #FFC233)
      *   > 40%      : Green  (#34C759 / #30D158, liquid #34DE89)
      *   Charging   : Sky Blue (#38BDF8) in Octans liquid kit, Green in Nebula / Pulsar
      *   Full       : Green */
@@ -121,7 +121,7 @@ D2D1_COLOR_F GetDeviceAccentColor(const octans_device_view_t &dev, const ThemePa
     if (dev.power_state == OCTANS_PWR_FULL) {
         return (style == TRAY_STYLE_OCTANS) ? HexColor(0x34DE89, 1.0f) : pal.ring_normal;
     }
-    if (dev.is_low_battery || dev.battery_percent <= 20) {
+    if (dev.is_low_battery || dev.battery_percent <= 10) {
         return (style == TRAY_STYLE_OCTANS) ? HexColor(0xFF5C6C, 1.0f) : pal.ring_low;
     }
     if (dev.battery_percent <= 40) {
@@ -155,8 +155,8 @@ LiquidGradientColors GetDeviceLiquidColors(const octans_device_view_t &dev, cons
         c.wave_back = HexColor(0xB8FBE0, 1.0f);
         return c;
     }
-    if (dev.is_low_battery || dev.battery_percent <= 20) {
-        /* Kit low palette (<=20%): #FFA3B0 -> #FF5C6C -> #F03E4D (back #FFD0D7) */
+    if (dev.is_low_battery || dev.battery_percent <= 10) {
+        /* Kit low palette (<=10%): #FFA3B0 -> #FF5C6C -> #F03E4D (back #FFD0D7) */
         c.top       = HexColor(0xFFA3B0, 1.0f);
         c.mid       = HexColor(0xFF5C6C, 1.0f);
         c.bot       = HexColor(0xF03E4D, 1.0f);
@@ -164,7 +164,7 @@ LiquidGradientColors GetDeviceLiquidColors(const octans_device_view_t &dev, cons
         return c;
     }
     if (dev.battery_percent <= 40) {
-        /* Kit mid palette (21%-40%, unified threshold): #FFE875 -> #FFC233 -> #FF9824 (back #FFF3B0) */
+        /* Kit mid palette (11%-40%, unified threshold): #FFE875 -> #FFC233 -> #FF9824 (back #FFF3B0) */
         c.top       = HexColor(0xFFE875, 1.0f);
         c.mid       = HexColor(0xFFC233, 1.0f);
         c.bot       = HexColor(0xFF9824, 1.0f);

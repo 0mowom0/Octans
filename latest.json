@@ -1,9 +1,9 @@
 {
-  "version": "1.2.21",
-  "notes": "v1.2.21：修复 SONiX 有线键盘（320F:505E）因 broad_scan 宽泛探测 0xFF1C:0x0092 导致反复重连；修复因科特 G24（093A:522C）把 0x89 命令回显误判成 9% 充电的问题，并同步适配同方案狼蛛 SC900 Pro；修复瓦尔基里 VK M5（374A:A322）荣元 0xF7 协议兼容 Report 0x03 与休眠过滤；按飞智官方空间站 4.2.3.1 修复黑武士 2/4 Pro DInput 电量解析并新增冰原狼 4 适配；新增高斯 GS3104T PRO、狼途 LT95 V2、北通鲲鹏 20BC 通配及雷柏 VT3S/VT7/VT9 MAX V2 完整校验，精简引擎至 399 KB 并将单元测试增至 1475 项（100% 通过）。",
-  "sha256": "551AA530493BE001C1257E2599951298EBA1C9553514FB869BD4A5D2E05335F9",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.21/Octans-Setup-v1.2.21.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.21/Octans-Setup-v1.2.21.exe",
+  "version": "1.2.22",
+  "notes": "v1.2.22：新增单设备低电量 Windows 原生系统警告（默认关闭、默认阈值 10%，右键单个设备独立开关与 5%~30% 步进调节，带充电/回升 +5% 迟滞防刷屏、同轮多设备合并与点击直达主面板）；将电量显示变红阈值统一调整为 ≤ 10%（11%~40% 橙色）；自动检查更新改为默认关闭，关闭时面板「新版↑」与菜单「有新版」同步隐藏、开启即恢复；新增 CHAOS M1/M1 Pro/M2 Pro/M3 Pro、狼途 LT95/LT75/F88 桌面驱动与 iKF V11 Pro/Max 7.1 适配，并优化雷柏 2.4G 鼠标休眠宽限；将 UiState 移入 .bss 使 Octans.exe 瘦身至 395.5 KB（1513 项单测 100% 通过）。",
+  "sha256": "22564C4DBE89D8F01B3851FED2ADC6DB0D56262BD9BAC1C21922BE97C055C117",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.22/Octans-Setup-v1.2.22.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.22/Octans-Setup-v1.2.22.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

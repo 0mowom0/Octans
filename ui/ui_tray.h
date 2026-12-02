@@ -30,6 +30,9 @@ int TrayFindDeviceIndexForUid(UINT tray_uid);
 /* Drop cached Direct2D/DirectWrite factories when resident idle in tray (recreated lazily on next icon change). */
 void TrayReleaseRenderCache();
 
+/* Show a Windows native system warning notification (prefers device's pinned tray slot, else Slot 0). */
+void TrayShowWarningBalloon(const char *preferred_device_id, const wchar_t *title, const wchar_t *body);
+
 } /* namespace octans_ui */
 
 #endif /* OCTANS_UI_TRAY_H */
