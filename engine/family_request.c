@@ -6568,6 +6568,8 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     size_t next_len = octans_proto_rawm_append_chunk(
                         resp, (size_t)n, st == 1, accum, accum_len, sizeof(accum));
                     if (next_len > accum_len) {
+                        if (st == 1 && pi + 30 > max_polls)
+                            max_polls = pi + 30 < 160 ? pi + 30 : 160;
                         accum_len = next_len;
                         if (octans_proto_parse_rawm_json(accum, accum_len, out)) {
                             ok = 1;
