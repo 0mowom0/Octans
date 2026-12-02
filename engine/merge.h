@@ -15,6 +15,7 @@ extern "C" {
 
 typedef struct octans_device_slot {
     int in_use;
+    int drop_when_missing;
     octans_device_view_t view;
     uint64_t last_seen_ms;
     uint64_t last_valid_ms;

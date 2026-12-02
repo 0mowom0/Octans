@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <wchar.h>
 
 /* ---- Family 3: Razer 90-byte ---- */
@@ -1735,12 +1736,15 @@ int octans_proto_parse_flydigi_v2(const uint8_t *buf,
     size_t n = (p == buf) ? len : (len - 1u);
     if (n < 17u || p[0] != 0x5Au || p[1] != 0xA5u || p[2] != 0x01u) return 0;
 
-    uint8_t dev_id = p[5];
+    /* Space Station 4.2 HeartBeatControllerCommandNewXInput: fallback idx=4 if p[5]==0 && p[4]!=0 */
+    size_t idx = (p[5] == 0u && p[4] != 0u) ? 4u : 5u;
+    if (idx + 7u > n) return 0;
+    uint8_t dev_id = p[idx];
     if (dev_id == 0u) return 0; /* Reject request echo / non-controller replies */
 
     int is_apex6 = (pid == 0x2502u || dev_id == 149u || dev_id == 150u || dev_id == 152u);
-    uint8_t st = (uint8_t)((p[11] >> 4) & 0x0Fu);
-    uint8_t step = (uint8_t)(p[11] & 0x0Fu);
+    uint8_t st = (uint8_t)((p[idx + 6u] >> 4) & 0x0Fu);
+    uint8_t step = (uint8_t)(p[idx + 6u] & 0x0Fu);
     if (st > 2u || step > (is_apex6 ? 10u : 5u)) return 0;
 
     int pct = (st == 2u) ? 100 : (int)step * (is_apex6 ? 10 : 20);
@@ -1749,12 +1753,13 @@ int octans_proto_parse_flydigi_v2(const uint8_t *buf,
     out->power_state = (st == 2u) ? OCTANS_PWR_FULL
                      : (st == 1u ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
 
+    uint8_t conn_b = p[idx + 1u];
     if (is_new_arch == 1) {
-        if (p[6] == 0u) out->conn = OCTANS_CONN_WIRED;
-        else if (p[6] == 1u) out->conn = OCTANS_CONN_DONGLE_24G;
+        if (conn_b == 0u) out->conn = OCTANS_CONN_WIRED;
+        else if (conn_b == 1u) out->conn = OCTANS_CONN_DONGLE_24G;
     } else if (is_new_arch == 0) {
-        if (p[6] == 1u) out->conn = OCTANS_CONN_WIRED;
-        else if (p[6] == 2u) out->conn = OCTANS_CONN_DONGLE_24G;
+        if (conn_b == 1u) out->conn = OCTANS_CONN_WIRED;
+        else if (conn_b == 2u) out->conn = OCTANS_CONN_DONGLE_24G;
     }
 
     if (dev_id == 128u || dev_id == 129u || dev_id == 133u || dev_id == 134u) {
@@ -2332,6 +2337,138 @@ int octans_proto_parse_incott(const uint8_t *buf, size_t len, octans_proto_readi
     return 1;
 }
 
+int octans_proto_parse_aula_sc900(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    /* Vendor Input report 0x09 (33B): byte 1 = (charging<<7)|(pct&0x7F), byte 2 = (dpi<<4)|rate. */
+    if (!buf || !out || len < 3u || buf[0] != 0x09u ||
+        (buf[2] >> 4) >= 6u || (buf[2] & 0x0Fu) > 6u) return 0;
+    int charging = (buf[1] & 0x80u) != 0;
+    uint8_t percent = buf[1] & 0x7Fu;
+    if (percent > 100u) return 0;
+    out->battery_percent = (int8_t)percent;
+    out->power_state = charging ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+size_t octans_proto_rawm_append_chunk(const uint8_t *frame, size_t len, int wireless_ch,
+                                      uint8_t *accum, size_t accum_len, size_t accum_cap) {
+    if (!frame || !accum || len < 3u || accum_len >= accum_cap) return accum_len;
+    const uint8_t *p = frame;
+    size_t plen = len;
+    /* Windows ReadFile prepends Report ID 0x00 on 65-byte unnumbered reports. */
+    if (plen >= 65u && p[0] == 0x00u) {
+        p += 1;
+        plen -= 1u;
+    }
+    uint8_t hdr;
+    const uint8_t *payload;
+    size_t avail;
+    if (wireless_ch) {
+        if (plen < 3u || p[0] != 0xC0u) return accum_len;
+        hdr = p[1];
+        payload = p + 2;
+        avail = plen - 2u;
+    } else {
+        if (plen < 2u || p[0] == 0xC0u) return accum_len;
+        hdr = p[0];
+        payload = p + 1;
+        avail = plen - 1u;
+    }
+    if ((hdr & 0xC0u) != 0x80u) return accum_len;
+    size_t n = (size_t)(hdr & 0x3Fu);
+    if (n == 0u || n > avail) return accum_len;
+    if (n > accum_cap - accum_len) n = accum_cap - accum_len;
+    memcpy(accum + accum_len, payload, n);
+    return accum_len + n;
+}
+
+static int rawm_json_find_int(const char *js, size_t jlen, const char *key, int *out_val) {
+    size_t klen = strlen(key);
+    for (size_t i = 0; i + klen + 3u < jlen; ++i) {
+        if (js[i] == '"' && memcmp(js + i + 1u, key, klen) == 0 && js[i + 1u + klen] == '"') {
+            size_t p = i + 2u + klen;
+            while (p < jlen && (js[p] == ' ' || js[p] == '\t' || js[p] == ':')) ++p;
+            if (p >= jlen || js[p] < '0' || js[p] > '9') return 0;
+            int v = 0;
+            while (p < jlen && js[p] >= '0' && js[p] <= '9') {
+                v = v * 10 + (js[p] - '0');
+                if (v > 100000) return 0;
+                ++p;
+            }
+            *out_val = v;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int rawm_json_find_str(const char *js, size_t jlen, const char *key, char *dst, size_t cap) {
+    size_t klen = strlen(key);
+    for (size_t i = 0; i + klen + 4u < jlen; ++i) {
+        if (js[i] == '"' && memcmp(js + i + 1u, key, klen) == 0 && js[i + 1u + klen] == '"') {
+            size_t p = i + 2u + klen;
+            while (p < jlen && (js[p] == ' ' || js[p] == '\t' || js[p] == ':')) ++p;
+            if (p >= jlen || js[p] != '"') return 0;
+            ++p;
+            size_t out_n = 0;
+            while (p < jlen && js[p] != '"' && js[p] != '\0') {
+                if (js[p] == '\\' && p + 1u < jlen) ++p;
+                if (out_n + 1u < cap) dst[out_n++] = js[p];
+                ++p;
+            }
+            if (p >= jlen || js[p] != '"') return 0;
+            dst[out_n] = '\0';
+            return out_n > 0u;
+        }
+    }
+    return 0;
+}
+
+int octans_proto_parse_rawm_json(const uint8_t *stream, size_t len, octans_proto_reading_t *out) {
+    if (!stream || !out || len < 16u) return 0;
+    size_t start = 0;
+    while (start < len && stream[start] != '{') ++start;
+    if (start >= len) return 0;
+    int depth = 0, in_str = 0, esc = 0;
+    size_t end = 0;
+    for (size_t i = start; i < len; ++i) {
+        uint8_t c = stream[i];
+        if (c == 0u) break;
+        if (in_str) {
+            if (esc) esc = 0;
+            else if (c == '\\') esc = 1;
+            else if (c == '"') in_str = 0;
+            continue;
+        }
+        if (c == '"') in_str = 1;
+        else if (c == '{') ++depth;
+        else if (c == '}') {
+            if (--depth == 0) { end = i + 1u; break; }
+        }
+    }
+    if (end == 0u || end <= start) return 0;
+    const char *js = (const char *)(stream + start);
+    size_t jlen = end - start;
+    int batt = -1;
+    if (!rawm_json_find_int(js, jlen, "battery", &batt) || batt < 0 || batt > 100) return 0;
+    int chr = 0;
+    (void)rawm_json_find_int(js, jlen, "chr", &chr);
+    char dn[64];
+    if (rawm_json_find_str(js, jlen, "dn", dn, sizeof(dn)) && !strstr(dn, "Receiver")) {
+        size_t i = 0;
+        while (i + 1u < 64u && dn[i] != '\0') {
+            out->name[i] = (wchar_t)(unsigned char)dn[i];
+            ++i;
+        }
+        out->name[i] = L'\0';
+    }
+    out->battery_percent = (int8_t)batt;
+    out->power_state = (chr == 2) ? OCTANS_PWR_FULL
+                     : (chr != 0 ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
+    out->valid = 1;
+    return 1;
+}
+
 int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 5u || buf[0] != 0x03u) return 0;
     if (buf[2] != 0x40u && buf[2] != 0x41u) return 0;
@@ -2651,15 +2788,20 @@ void octans_proto_build_hecate_mouse04(uint8_t out64[64]) {
     if (!out64) return;
     memset(out64, 0, 64u);
     out64[0] = 0x04u;
+    /* HECATE Connect (VS09M37A): 16-bit LE sum of buf[3..63] = 0x1A + 0x06 = 0x0020 */
+    out64[1] = 0x20u;
+    out64[2] = 0x00u;
     out64[3] = 0x1Au;
+    out64[4] = 0x06u;
 }
 
 int octans_proto_parse_hecate_mouse04(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 10u) return 0;
     if (buf[0] != 0x04u || buf[3] != 0x1Au) return 0;
+    if (buf[7] == 0xFFu || buf[7] == 0xFEu) return 0; /* Offline / busy status from HECATE Connect */
     uint8_t pct = buf[8];
     uint8_t chg = buf[9];
-    if (pct == 0u || pct > 100u) return 0;
+    if (pct == 0u || pct > 100u || chg > 2u) return 0;
     out->battery_percent = (int8_t)pct;
     out->power_state = (chg == 2u) ? OCTANS_PWR_FULL
                      : (chg == 1u ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
@@ -3948,6 +4090,12 @@ int octans_proto_parse_indep(const uint8_t *buf,
         return 1;
     }
 
+    case VAR_INDEP_AULA_SC900:
+        return octans_proto_parse_aula_sc900(buf, len, out);
+
+    case VAR_INDEP_RAWM_JSON:
+        return octans_proto_parse_rawm_json(buf, len, out);
+
     default:
         return 0;
     }
@@ -4007,13 +4155,46 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->feature_len != 17u)) {
         return 0;
     }
-    if (e->variant == VAR_INDEP_LANGTU_20 &&
+    if (e->variant == VAR_INDEP_AULA_SC900 || e->variant == VAR_INDEP_INCOTT_09) {
+        int is_sc900 = _wcsicmp(info->product, L"SC900PRO") == 0 ||
+                       _wcsicmp(info->product, L"SC900 Pro") == 0;
+        if (e->variant == VAR_INDEP_AULA_SC900) {
+            if (!is_sc900 || info->is_bluetooth || info->is_system_exclusive || info->input_len != 33u) return 0;
+        } else if (is_sc900) {
+            return 0;
+        }
+    }
+    if (e->variant == VAR_INDEP_HECATE_MOUSE_04 && up == 0u &&
         (info->is_system_exclusive || info->usage_page < 0xFF00u ||
-         (!wstr_contains_ascii_nocase(info->product, "LT95") &&
-          !wstr_contains_ascii_nocase(info->product, "LT75") &&
-          !wstr_contains_ascii_nocase(info->product, "F88") &&
-          !wstr_contains_ascii_nocase(info->product, "LANGTU")))) {
+         info->input_len < 64u || info->output_len < 64u)) {
         return 0;
+    }
+    if (e->variant == VAR_INDEP_FLYDIGI_V2 && info->vid == 0x045Eu) {
+        int name_ok = wstr_contains_ascii_nocase(info->product, "Flydigi") ||
+                      wstr_contains_ascii_nocase(info->product, "Direwolf") ||
+                      wstr_contains_ascii_nocase(info->product, "VADER") ||
+                      wstr_contains_ascii_nocase(info->product, "APEX");
+        if (info->is_system_exclusive || info->usage_page != 0xFFA0u ||
+            (!name_ok && info->interface_num != 1 && info->interface_num != 2)) {
+            return 0;
+        }
+    }
+    if (e->variant == VAR_INDEP_RAWM_JSON &&
+        (info->is_system_exclusive || info->input_len < 64u || info->output_len < 64u)) {
+        return 0;
+    }
+    if (e->variant == VAR_INDEP_LANGTU_20) {
+        if (info->is_system_exclusive || info->usage_page < 0xFF00u) return 0;
+        if (strcmp(e->brand, "GANSS") == 0) {
+            if (!wstr_contains_ascii_nocase(info->product, "3104")) return 0;
+        } else {
+            if (!wstr_contains_ascii_nocase(info->product, "LT95") &&
+                !wstr_contains_ascii_nocase(info->product, "LT75") &&
+                !wstr_contains_ascii_nocase(info->product, "F88") &&
+                !wstr_contains_ascii_nocase(info->product, "LANGTU")) {
+                return 0;
+            }
+        }
     }
     if (e->interface_num >= 0 && e->interface_num != info->interface_num) return 0;
     return 1;
@@ -4045,7 +4226,10 @@ static void init_reading_from_entry(const proto_entry_t *e,
         snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s:%s",
                  info->vid, info->group_key, (e->variant == VAR_ROG_OMNI_KB) ? "kb" : "ms");
     } else {
-        if (info->product[0] && e->variant != VAR_INDEP_CHAOS_M2) {
+        if (info->product[0] &&
+            e->variant != VAR_INDEP_CHAOS_M2 &&
+            e->variant != VAR_INDEP_AULA_SC900 &&
+            e->variant != VAR_INDEP_RAWM_JSON) {
             wcsncpy(r->name, info->product, 63);
             r->name[63] = L'\0';
         } else {
@@ -4054,6 +4238,59 @@ static void init_reading_from_entry(const proto_entry_t *e,
         snprintf(r->stable_id, sizeof(r->stable_id), "%04x:%s", info->vid, info->group_key);
     }
     snprintf(r->source_tag, sizeof(r->source_tag), "fam_%d_%d", (int)e->family, (int)e->variant);
+}
+
+static int sc900_link_responds(octans_hid_dev_t *dev) {
+    uint8_t frame[9];
+    if (dev->feature_len != sizeof(frame) ||
+        octans_hid_get_feature(dev, 0x09u, frame, sizeof(frame)) < 4) return 0;
+
+    /* Receiver can latch the last Feature reply; alternate 0x8B (DPI) / 0x8D (rate) to verify live link. */
+    uint8_t cmd = (frame[0] == 0x09u && frame[1] == 0x8Bu) ? 0x8Du : 0x8Bu;
+    const uint8_t request[9] = {0x09u, cmd};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        if (octans_hid_set_feature(dev, request, sizeof(request)) != 0) continue;
+        for (int rd = 0; rd < 6; ++rd) {
+            Sleep(50u);
+            if (octans_hid_get_feature(dev, 0x09u, frame, sizeof(frame)) < 4 ||
+                frame[0] != 0x09u || frame[1] != cmd) continue;
+            if (cmd == 0x8Bu ? (frame[2] >= 1u && frame[2] <= 6u && frame[3] < frame[2])
+                             : frame[2] <= 6u) return 1;
+        }
+    }
+    return 0;
+}
+
+int octans_proto_poll_aula_sc900(const proto_entry_t *e, const octans_hid_info_t *info,
+                                 octans_hid_dev_t *dev, octans_proto_reading_t *latest) {
+    int opening = !dev->can_read;
+    if (opening) {
+        init_reading_from_entry(e, info, latest);
+        if (octans_hid_open(info->path, 1, 1, dev) < 0 || !dev->can_read || dev->input_len != 33u) {
+            octans_hid_close(dev);
+            return 0;
+        }
+    }
+
+    int online = sc900_link_responds(dev);
+    for (int i = 0; i < 32; ++i) {
+        uint8_t buf[33];
+        int n = octans_hid_read_input(dev, buf, sizeof(buf), 1u);
+        if (n < 0) {
+            octans_hid_close(dev);
+            latest->valid = 0;
+            return 0;
+        }
+        if (!n) break;
+        if (octans_proto_parse_aula_sc900(buf, (size_t)n, latest)) online = 1;
+    }
+    if (!online) {
+        init_reading_from_entry(e, info, latest);
+        return 0;
+    }
+    latest->valid = 1;
+    latest->drop_when_missing = 1;
+    return 1;
 }
 
 static int run_razer90_live(const proto_entry_t *e, const octans_hid_info_t *info, octans_proto_reading_t *out) {
@@ -4195,8 +4432,9 @@ static int run_passive_listen_live(const proto_entry_t *e,
     }
 
     uint32_t dur = listen_ms > 0 ? listen_ms : 250u;
-    if (((e->family == FAM_RAPOO_PUSH && e->variant == VAR_RAPOO_MOUSE_R7) || is_ps_bt) &&
-        dur < 500u) {
+    if (e->family == FAM_RAPOO_PUSH && e->variant == VAR_RAPOO_MOUSE_R7 && dur < 800u) {
+        dur = 800u;
+    } else if (is_ps_bt && dur < 500u) {
         dur = 500u;
     }
     ULONGLONG deadline = GetTickCount64() + (ULONGLONG)dur;
@@ -6157,6 +6395,43 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 33u;
             req[0] = 0x00u; req[1] = 0x20u; req[2] = 0x01u; req[32] = 0x21u;
             ok = hid_query_out_ctx(&dev, req, olen, 8, 80u, 4, wrap_parse_family, (void *)e, out);
+        } else if (e->variant == VAR_INDEP_RAWM_JSON &&
+                   dev.output_len >= 64u && dev.input_len >= 64u && dev.can_read) {
+            size_t olen = dev.output_len <= sizeof(req) ? dev.output_len : 65u;
+            uint64_t ts = (uint64_t)time(NULL);
+            /* Stage 0 = direct (wired/receiver handshake), Stage 1 = 0xC0 wireless mouse channel */
+            int max_stage = (e->flags & PROTO_F_WIRED) ? 1 : 2;
+            for (int st = 0; st < max_stage && !ok; ++st) {
+                uint8_t accum[512];
+                size_t accum_len = 0;
+                memset(req, 0, sizeof(req));
+                size_t o = (olen >= 65u) ? 1u : 0u;
+                if (st == 1) req[o++] = 0xC0u;
+                req[o++] = 0x8Du; req[o++] = 0x01u; req[o++] = 0x0Du; req[o++] = 0x03u;
+                req[o++] = 0x00u; req[o++] = 0x00u;
+                for (int b = 0; b < 8; ++b) req[o + (size_t)b] = (uint8_t)((ts >> (b * 8)) & 0xFFu);
+                octans_hid_drain(&dev, 16);
+                if (hid_write_intr_or_out(&dev, req, olen) != 0) continue;
+                int max_polls = (st == 0 && max_stage == 2) ? 8 : 30;
+                for (int pi = 0; pi < max_polls && !ok; ++pi) {
+                    memset(req, 0, sizeof(req));
+                    size_t po = (olen >= 65u) ? 1u : 0u;
+                    if (st == 1) req[po++] = 0xC0u;
+                    req[po++] = 0x84u; req[po++] = 0x0Eu; req[po++] = 0x04u;
+                    if (hid_write_intr_or_out(&dev, req, olen) != 0) break;
+                    int n = octans_hid_read_input(&dev, resp, sizeof(resp), 45u);
+                    if (n <= 0) continue;
+                    size_t next_len = octans_proto_rawm_append_chunk(
+                        resp, (size_t)n, st == 1, accum, accum_len, sizeof(accum));
+                    if (next_len > accum_len) {
+                        accum_len = next_len;
+                        if (octans_proto_parse_rawm_json(accum, accum_len, out)) {
+                            ok = 1;
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 

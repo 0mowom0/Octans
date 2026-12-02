@@ -23,6 +23,13 @@
 #include <string.h>
 #include <wchar.h>
 
+typedef struct {
+    wchar_t path[512];
+    octans_hid_dev_t dev;
+    octans_proto_reading_t latest;
+    int seen;
+} octans_sc900_session_t;
+
 struct octans_engine {
     octans_config_t cfg;
     octans_hotplug_snapshot_t hotplug;
@@ -35,6 +42,7 @@ struct octans_engine {
     octans_user_rule_t user_rules[OCTANS_MAX_USER_RULES];
     size_t user_rule_count;
     octans_broad_cache_t broad_cache;
+    octans_sc900_session_t sc900_sessions[OCTANS_MAX_DEVICES];
 };
 
 static const char *kind_to_str(octans_device_kind_t k) {
@@ -175,7 +183,33 @@ void octans_engine_reload_rules(octans_engine_t *eng) {
 }
 
 void octans_engine_destroy(octans_engine_t *eng) {
+    if (!eng) return;
+    for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
+        octans_hid_close(&eng->sc900_sessions[i].dev);
+    }
     free(eng);
+}
+
+static int poll_sc900(octans_engine_t *eng, const proto_entry_t *entry,
+                      const octans_hid_info_t *info, octans_proto_reading_t *out) {
+    octans_sc900_session_t *session = NULL;
+    for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
+        octans_sc900_session_t *slot = &eng->sc900_sessions[i];
+        if (wcscmp(slot->path, info->path) == 0) {
+            session = slot;
+            break;
+        }
+        if (!slot->path[0] && !session) session = slot;
+    }
+    if (!session) return 0;
+    if (!session->path[0]) {
+        wcsncpy(session->path, info->path, 511);
+        session->path[511] = L'\0';
+    }
+    session->seen = 1;
+    if (!octans_proto_poll_aula_sc900(entry, info, &session->dev, &session->latest)) return 0;
+    *out = session->latest;
+    return 1;
 }
 
 int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
@@ -244,8 +278,12 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
             if (is_wild != pass) continue;
             if (!octans_proto_matches_iface(&g_protocols[p], info)) continue;
             octans_proto_reading_t r;
-            if (octans_proto_query_iface_ex(&g_protocols[p], info, eng->ifaces, eng->iface_count,
-                                            eng->cfg.passive_listen_ms, eng->cfg.debug_log, &r)) {
+            int is_sc900 = (g_protocols[p].variant == VAR_INDEP_AULA_SC900);
+            int ok = is_sc900 ? poll_sc900(eng, &g_protocols[p], info, &r)
+                : octans_proto_query_iface_ex(&g_protocols[p], info, eng->ifaces, eng->iface_count,
+                                               eng->cfg.passive_listen_ms, eng->cfg.debug_log, &r);
+            if (!ok && !is_sc900) continue;
+            if (ok) {
                 /* Refine mouse/keyboard kind on generic wildcard rows using sibling HID collections & product string */
                 if (is_wild &&
                     (r.kind == OCTANS_DEV_MOUSE || r.kind == OCTANS_DEV_KEYBOARD ||
@@ -263,24 +301,34 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
                     }
                 }
                 readings[rcount++] = r;
-                if (info->vid == 0x0B05u && info->pid == 0x1ACEu) {
-                    /* OMNI receiver hosts mouse (0xFF01) & keyboard (0xFF00) on separate collections */
-                    group_hit[i] = 1;
-                } else {
-                    for (size_t k = 0; k < eng->iface_count; ++k) {
-                        if (strcmp(eng->ifaces[k].group_key, info->group_key) == 0) {
-                            group_hit[k] = 1;
-                        }
+            }
+            /* The SC900's siblings should skip discovery probes even while its first report is pending. */
+            if (info->vid == 0x0B05u && info->pid == 0x1ACEu) {
+                /* OMNI receiver hosts mouse (0xFF01) & keyboard (0xFF00) on separate collections */
+                group_hit[i] = 1;
+            } else {
+                for (size_t k = 0; k < eng->iface_count; ++k) {
+                    if (strcmp(eng->ifaces[k].group_key, info->group_key) == 0) {
+                        group_hit[k] = 1;
                     }
                 }
-                if (eng->cfg.debug_log) {
-                    fprintf(stderr, "[octans] hit %04X:%04X tag=%s batt=%d%%\n",
-                            info->vid, info->pid, r.source_tag, (int)r.battery_percent);
-                }
-                break;
             }
+            if (ok && eng->cfg.debug_log) {
+                fprintf(stderr, "[octans] hit %04X:%04X tag=%s batt=%d%%\n",
+                        info->vid, info->pid, r.source_tag, (int)r.battery_percent);
+            }
+            break;
         }
       }
+    }
+
+    for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
+        octans_sc900_session_t *session = &eng->sc900_sessions[i];
+        if (session->path[0] && !session->seen) {
+            octans_hid_close(&session->dev);
+            session->path[0] = L'\0';
+        }
+        session->seen = 0;
     }
 
     /* Mark all collections of any hit ROG OMNI receiver so broad_scan skips its pair-list col */

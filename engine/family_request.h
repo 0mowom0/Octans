@@ -6,6 +6,7 @@
 
 #include "frame.h"
 #include "prototable.h"
+#include "../core/hid_dev.h"
 #include "../core/hid_enum.h"
 
 #ifdef __cplusplus
@@ -153,6 +154,12 @@ int octans_proto_parse_wob_zen65(const uint8_t *buf, size_t len, octans_proto_re
 int octans_proto_parse_rongyuan_f7(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_machenike_iton(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_incott(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_parse_aula_sc900(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+int octans_proto_poll_aula_sc900(const proto_entry_t *e, const octans_hid_info_t *info,
+                                 octans_hid_dev_t *dev, octans_proto_reading_t *latest);
+size_t octans_proto_rawm_append_chunk(const uint8_t *frame, size_t len, int wireless_ch,
+                                      uint8_t *accum, size_t accum_len, size_t accum_cap);
+int octans_proto_parse_rawm_json(const uint8_t *stream, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_bloody_8k(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_lenovo_voip(const uint8_t *buf, size_t len, octans_proto_reading_t *out);

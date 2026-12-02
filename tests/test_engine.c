@@ -3727,11 +3727,12 @@ static void test_v1221_issues_batch(void) {
     ASSERT_EQ_INT(1, octans_proto_parse_incott(inc_old_in, sizeof(inc_old_in), &r));
     ASSERT_EQ_INT(74, r.battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
-    /* AULA SC900PRO product string on 093A:522C FF05:0001 matches VAR_INDEP_INCOTT_09 */
+    /* AULA SC900PRO product string on 093A:522C FF05:0001 MI=03 (33B) matches VAR_INDEP_AULA_SC900 */
     memset(&info, 0, sizeof(info));
-    info.vid = 0x093Au; info.pid = 0x522Cu; info.usage_page = 0xFF05u; info.usage = 0x0001u; info.interface_num = 3;
+    info.vid = 0x093Au; info.pid = 0x522Cu; info.usage_page = 0xFF05u; info.usage = 0x0001u;
+    info.interface_num = 3; info.input_len = 33u;
     wcsncpy(info.product, L"SC900PRO", 63);
-    ASSERT_EQ_INT((int)VAR_INDEP_INCOTT_09, first_matching_variant_info(&info));
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_SC900, first_matching_variant_info(&info));
 
     /* 3. #16 VALKYRIE VK M5 (374A:A322 RongYuan 0xF7 Report ID 0x03, canRead=0) */
     ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant(0x374Au, 0xA322u, 0xFFFFu, 0x0002u, 2));
@@ -3774,9 +3775,9 @@ static void test_v1221_issues_batch(void) {
     ASSERT_EQ_INT(80, r.battery_percent);
     ASSERT_TRUE(wcscmp(r.name, L"Flydigi Direwolf 4") == 0);
 
-    /* 5. #8 GANSS GS3104T PRO (05AC:024F) & #15 LANGTU LT95 V2 (0C45:FEFC / 8006) */
+    /* 5. #8 GANSS GS3104T PRO (05AC:024F: MI=04 DSMW AA / MI=03 old desktop 20 01) & #15 LANGTU LT95 V2 */
     memset(&info, 0, sizeof(info));
-    info.vid = 0x05ACu; info.pid = 0x024Fu; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.usage_page = 0xFF59u; info.usage = 0x0061u; info.interface_num = 4;
     wcsncpy(info.product, L"GS3104T-PRO 2.4G", 63);
     ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
     wcsncpy(info.product, L"Apple Magic Keyboard", 63);
@@ -3847,10 +3848,12 @@ static void test_v1222_issues_batch(void) {
     info.vid = 0x0C45u; info.pid = 0x8009u; info.interface_num = 2;
     wcsncpy(info.product, L"LT95PRO-USB", 63);
     ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
-    /* Non-LANGTU 05AC:024F (e.g. GANSS GS3104T PRO) must NOT match VAR_INDEP_LANGTU_20 */
+    /* GANSS GS3104T PRO old batch (05AC:024F MI=03) uses VAR_INDEP_LANGTU_20; generic 05AC:024F does NOT */
     info.vid = 0x05ACu; info.pid = 0x024Fu; info.interface_num = 3;
     wcsncpy(info.product, L"GS3104T-PRO 2.4G", 63);
-    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    wcsncpy(info.product, L"Generic Keyboard", 63);
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_LANGTU_20);
 
     uint8_t lt_rep[33] = {0x00, 0x20, 0x01, 0x00, 88u};
     octans_reading_init(&r);
@@ -3924,6 +3927,170 @@ static void test_v1223_dareu_a955(void) {
     ASSERT_EQ_INT(82, r.battery_percent);
 }
 
+static void test_aula_sc900_pro_8k(void) {
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x093Au; info.pid = 0x522Cu; info.usage_page = 0xFF05u; info.usage = 1u;
+    info.input_len = 33u; info.output_len = 33u; info.feature_len = 9u; info.interface_num = 3;
+    wcscpy(info.product, L"SC900PRO");
+    ASSERT_EQ_INT(VAR_INDEP_AULA_SC900, first_matching_variant_info(&info));
+    info.interface_num = 2;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+    info.interface_num = 3;
+    wcscpy(info.product, L"INCOTT G23");
+    ASSERT_EQ_INT(VAR_INDEP_INCOTT_09, first_matching_variant_info(&info));
+
+    uint8_t report[33] = {0x09u, 0x5Fu, 0x10u};
+    octans_proto_reading_t r;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(report, sizeof(report), VAR_INDEP_AULA_SC900, &r));
+    ASSERT_EQ_INT(95, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    report[1] = 0xE1u;
+    ASSERT_EQ_INT(1, octans_proto_parse_aula_sc900(report, sizeof(report), &r));
+    ASSERT_EQ_INT(97, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    report[1] = 0x7Fu;
+    ASSERT_EQ_INT(0, octans_proto_parse_aula_sc900(report, sizeof(report), &r));
+    report[1] = 0x50u; report[2] = 0x57u;
+    ASSERT_EQ_INT(0, octans_proto_parse_aula_sc900(report, sizeof(report), &r));
+    report[2] = 0x64u;
+    ASSERT_EQ_INT(0, octans_proto_parse_aula_sc900(report, sizeof(report), &r));
+}
+
+static void test_aula_sc900_removal(void) {
+    octans_merge_state_t merge;
+    octans_merge_init(&merge);
+    octans_proto_reading_t devices[2];
+    octans_reading_init(&devices[0]);
+    octans_reading_init(&devices[1]);
+    devices[0].valid = 1;
+    devices[0].drop_when_missing = 1;
+    devices[0].vid = 0x093Au; devices[0].pid = 0x522Cu;
+    devices[0].conn = OCTANS_CONN_DONGLE_24G; devices[0].kind = OCTANS_DEV_MOUSE;
+    devices[0].battery_percent = 81;
+    wcscpy(devices[0].name, L"SC900 Pro");
+    devices[1].valid = 1;
+    devices[1].vid = 0x093Au; devices[1].pid = 0x522Cu;
+    devices[1].conn = OCTANS_CONN_DONGLE_24G; devices[1].kind = OCTANS_DEV_MOUSE;
+    devices[1].battery_percent = 70;
+    wcscpy(devices[1].name, L"INCOTT G23");
+
+    octans_device_view_t views[2];
+    octans_merge_apply(&merge, devices, 2, 1000);
+    ASSERT_EQ_INT(2, (int)octans_merge_export(&merge, views, 2));
+    octans_merge_apply(&merge, NULL, 0, 2000);
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&merge, views, 2));
+    ASSERT_EQ_INT(0, wcscmp(L"INCOTT G23", views[0].name));
+    ASSERT_EQ_INT(OCTANS_PWR_SLEEPING, views[0].power_state);
+}
+
+static void test_v1224_issues_batch(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. #8 GANSS GS3104T PRO old batch (DeviceDriver.exe 1.0.0.3: MI_03 33B -> VAR_INDEP_LANGTU_20) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x05ACu; info.pid = 0x024Fu; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    info.interface_num = 3; info.input_len = 33u; info.output_len = 33u;
+    wcscpy(info.product, L"GS3104T-PRO 2.4G");
+    ASSERT_EQ_INT((int)VAR_INDEP_LANGTU_20, first_matching_variant_info(&info));
+    info.interface_num = 4; info.usage_page = 0xFF59u; info.input_len = 65u; info.output_len = 65u;
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+    const uint8_t ganss_reply[33] = {0x00u, 0x20u, 0x01u, 0x00u, 75u};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(ganss_reply, sizeof(ganss_reply), VAR_INDEP_LANGTU_20, &r));
+    ASSERT_EQ_INT(75, r.battery_percent);
+
+    /* 2. #30 RAWM SA-MH01 (1915:232A 2.4G / 1915:232C Wired, 65B chunked JSON) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x1915u; info.pid = 0x232Au; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    info.interface_num = 2; info.input_len = 65u; info.output_len = 65u;
+    wcscpy(info.product, L"RAWM Receiver");
+    ASSERT_EQ_INT((int)VAR_INDEP_RAWM_JSON, first_matching_variant_info(&info));
+    info.pid = 0x232Cu;
+    ASSERT_EQ_INT((int)VAR_INDEP_RAWM_JSON, first_matching_variant_info(&info));
+
+    /* Replay real SA-MH01 wireless 0xC0 chunked stream with duplicate tail bytes & idle 0x52 frame */
+    const char *rawm_payload = "\xFF\xFF\xFF\xFF\x22\x06{\"r\":\"1.10.0\",\"rc\":24,\"dn\":\"SA-MH01\",\"pi\":9004,\"vi\":6421,\"battery\":85,\"chr\":0}";
+    size_t rawm_plen = strlen(rawm_payload);
+    uint8_t accum[256];
+    size_t alen = 0;
+    /* Idle ACK frame must be ignored */
+    uint8_t idle_f[65] = {0x00u, 0xC0u, 0x52u, 0x00u, 0x0Cu};
+    alen = octans_proto_rawm_append_chunk(idle_f, sizeof(idle_f), 1, accum, alen, sizeof(accum));
+    ASSERT_EQ_INT(0, (int)alen);
+    for (size_t off = 0; off < rawm_plen; off += 30u) {
+        uint8_t f[65];
+        memset(f, 0xAA, sizeof(f)); /* garbage tail simulates duplicate USB echo */
+        size_t chunk = (rawm_plen - off > 30u) ? 30u : (rawm_plen - off);
+        f[0] = 0x00u; f[1] = 0xC0u; f[2] = (uint8_t)(0x80u | chunk);
+        memcpy(f + 3, rawm_payload + off, chunk);
+        alen = octans_proto_rawm_append_chunk(f, sizeof(f), 1, accum, alen, sizeof(accum));
+        if (off + chunk < rawm_plen) {
+            /* Truncated JSON before closing '}' must be rejected */
+            octans_reading_init(&r);
+            ASSERT_EQ_INT(0, octans_proto_parse_rawm_json(accum, alen, &r));
+        }
+    }
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rawm_json(accum, alen, &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(0, wcscmp(L"SA-MH01", r.name));
+    /* Receiver-only JSON without battery must return 0 */
+    const uint8_t rx_only[] = "\xFF\xFF\xFF\xFF\x10\x00{\"r\":\"1.0\",\"dn\":\"RAWM Receiver\"}";
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_rawm_json(rx_only, sizeof(rx_only) - 1u, &r));
+    /* Charging JSON */
+    const uint8_t rawm_chg[] = "{\"dn\":\"SA-MH01Pro\",\"battery\":62,\"chr\":1}";
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rawm_json(rawm_chg, sizeof(rawm_chg) - 1u, &r));
+    ASSERT_EQ_INT(62, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    ASSERT_EQ_INT(0, wcscmp(L"SA-MH01Pro", r.name));
+
+    /* 3. #34 Edifier HECATE G3M Pro / G4M Pro (HECATE Connect 320F:7062..706F, checksum 0x0020) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x320Fu; info.pid = 0x7064u; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    info.input_len = 64u; info.output_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_HECATE_MOUSE_04, first_matching_variant_info(&info));
+    info.pid = 0x7062u;
+    ASSERT_EQ_INT((int)VAR_INDEP_HECATE_MOUSE_04, first_matching_variant_info(&info));
+    info.usage_page = 0x0001u; info.usage = 0x0002u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+    uint8_t hreq[64];
+    octans_proto_build_hecate_mouse04(hreq);
+    ASSERT_EQ_INT(0x04, hreq[0]);
+    ASSERT_EQ_INT(0x20, hreq[1]);
+    ASSERT_EQ_INT(0x1A, hreq[3]);
+    ASSERT_EQ_INT(0x06, hreq[4]);
+    const uint8_t hoff[16] = {0x04, 0x00, 0x00, 0x1A, 0, 0, 0, 0xFF, 80, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_hecate_mouse04(hoff, sizeof(hoff), &r));
+
+    /* 4. #17 Flydigi Direwolf 4 XInput spoofed VID=0x045E UP=0xFFA0 + idx=4/idx=5 ack */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x045Eu; info.pid = 0x028Eu; info.usage_page = 0xFFA0u; info.usage = 0x0001u;
+    info.interface_num = 1; info.input_len = 64u; info.output_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_FLYDIGI_V2, first_matching_variant_info(&info));
+    info.usage_page = 0x0001u; info.usage = 0x0005u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+    /* HeartBeatControllerCommandNewXInput idx=4 format (p[5]==0 && p[4]!=0) */
+    const uint8_t fd_dw4[20] = {0x5A, 0xA5, 0x01, 0x10, 146u, 0x00, 0x11, 0x22, 0x33, 0x44, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_flydigi_v2(fd_dw4, sizeof(fd_dw4), 0x028Eu, 1, &r));
+    ASSERT_EQ_INT(80, r.battery_percent);
+    ASSERT_EQ_INT(0, wcscmp(L"Flydigi Direwolf 4", r.name));
+
+    /* 5. #18 Rapoo VT7 MAX V2 / VT9 MAX V2 / VT3S MAX V2 explicit PIDs */
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B05u, 0xFF00u, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x4B05u, 0xFF00u, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B08u, 0xFF00u, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x4B08u, 0xFF00u, 0x0002u, 2));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B07u, 0xFF00u, 0x0002u, 2));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3960,6 +4127,9 @@ int main(void) {
     test_v1221_issues_batch();
     test_v1222_issues_batch();
     test_v1223_dareu_a955();
+    test_aula_sc900_pro_8k();
+    test_aula_sc900_removal();
+    test_v1224_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
