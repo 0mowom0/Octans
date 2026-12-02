@@ -3383,6 +3383,97 @@ static void test_v1218_rapoo_v2m_4k(void) {
     ASSERT_EQ_INT(1, found_4k_fallback);
 }
 
+static void test_v1219_inphic_in10_and_beken(void) {
+    octans_proto_reading_t r;
+
+    /* 1. Live-captured 5-byte Inphic IN10 frame (03 93 40 01 51 -> 81%, discharging) */
+    const uint8_t in10_live[5] = {0x03, 0x93, 0x40, 0x01, 0x51};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(in10_live, sizeof(in10_live), &r));
+    ASSERT_EQ_INT(81, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Inphic IN10"));
+
+    octans_reading_init(&r);
+    wcscpy(r.name, L"Inphic Wireless Mouse");
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(in10_live, sizeof(in10_live), &r));
+    ASSERT_EQ_INT(81, r.battery_percent);
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Inphic IN10"));
+
+    /* Preserve explicit USB product string when already set */
+    octans_reading_init(&r);
+    wcscpy(r.name, L"Inphic IN10");
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(in10_live, sizeof(in10_live), &r));
+    ASSERT_EQ_INT(0, wcscmp(r.name, L"Inphic IN10"));
+
+    /* Charging & full frames for IN10 */
+    const uint8_t in10_chg[5] = {0x03, 0x93, 0x40, 0x03, 0x3C};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(in10_chg, sizeof(in10_chg), &r));
+    ASSERT_EQ_INT(60, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    const uint8_t in10_full[5] = {0x03, 0x93, 0x40, 0x02, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_beken_push(in10_full, sizeof(in10_full), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    /* 2. Inphic HUB model ID table (hub.inphic.cn mouseNum) */
+    static const struct {
+        uint8_t id;
+        const wchar_t *name;
+    } k_cases[] = {
+        {0x90u, L"Inphic IN9 Ultra"},
+        {0x99u, L"Inphic INX"},
+        {0x71u, L"Inphic IN10 Pro"},
+        {0x74u, L"Inphic IN10 Max"},
+        {0x41u, L"Inphic IN6"},
+        {0x42u, L"Inphic IN9"},
+        {0x95u, L"Inphic In9 Pro"},
+    };
+    for (size_t i = 0; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        const uint8_t frm[5] = {0x03, k_cases[i].id, 0x40, 0x01, 70};
+        octans_reading_init(&r);
+        ASSERT_EQ_INT(1, octans_proto_parse_beken_push(frm, sizeof(frm), &r));
+        ASSERT_EQ_INT(70, r.battery_percent);
+        ASSERT_EQ_INT(0, wcscmp(r.name, k_cases[i].name));
+    }
+
+    /* 3. Interface matching guards for 1D57:FA65 rev 0x16 vs 0x18 & 0x1D57 wired fallback */
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x1D57u; info.pid = 0xFA65u; info.version = 0x0016u;
+    info.usage_page = 0xFF00u; info.usage = 0x0001u; info.interface_num = 2;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+
+    info.usage_page = 0x000Au; info.usage = 0x0000u;
+    int fa65_matches = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            ASSERT_EQ_INT((int)VAR_INDEP_BEKEN_PUSH, (int)g_protocols[i].variant);
+            ASSERT_EQ_INT(0, (int)(g_protocols[i].flags & PROTO_F_WIRED));
+            fa65_matches++;
+        }
+    }
+    ASSERT_EQ_INT(1, fa65_matches);
+
+    info.version = 0x0018u; info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    ASSERT_EQ_INT((int)VAR_INDEP_BEKEN_PUSH, first_matching_variant_info(&info));
+
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x1D57u; info.pid = 0xFA70u; info.usage_page = 0x000Au; info.usage = 0x0000u; info.interface_num = 2;
+    int wired_hit = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) {
+            ASSERT_EQ_INT((int)VAR_INDEP_BEKEN_PUSH, (int)g_protocols[i].variant);
+            ASSERT_TRUE((g_protocols[i].flags & PROTO_F_WIRED) != 0);
+            wired_hit++;
+        }
+    }
+    ASSERT_EQ_INT(1, wired_hit);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -3413,6 +3504,7 @@ int main(void) {
     test_v1215_rapoo_nl_scyrox_flydigi_v1_aula_w8k();
     test_v1216_ps4_ps5_and_eweadn_x23();
     test_v1218_rapoo_v2m_4k();
+    test_v1219_inphic_in10_and_beken();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
