@@ -315,6 +315,7 @@ struct UiState {
     void *backend_ctx = nullptr;
 
     HWND host_hwnd = nullptr;
+    HWND active_menu_hwnd = nullptr;
 
     SRWLOCK pending_lock = SRWLOCK_INIT;
     octans_device_view_t pending_devices[MAX_DEVICES] = {};
@@ -341,6 +342,22 @@ struct UiState {
     size_t kind_override_count = 0;
     octans_device_kind_t raw_kinds[MAX_DEVICES] = {};
 
+    /* Per-device tray/panel style overrides persisted under [DeviceStyles] in config.ini. */
+    struct DeviceStyleOverride {
+        char id[64];
+        uint8_t style; /* TrayStyle (0..2) */
+    };
+    DeviceStyleOverride style_overrides[MAX_DEVICES] = {};
+    size_t style_override_count = 0;
+
+    /* Per-device tray icon scale overrides persisted under [DeviceScales] in config.ini. */
+    struct DeviceScaleOverride {
+        char id[64];
+        float scale; /* 0.0f .. kMaxTrayScale */
+    };
+    DeviceScaleOverride scale_overrides[MAX_DEVICES] = {};
+    size_t scale_override_count = 0;
+
     /* Per-device low-battery alert settings persisted under [DeviceAlerts] in config.ini. */
     struct DeviceAlertConfig {
         char id[64];
@@ -363,11 +380,15 @@ struct UiState {
 
 UiState &GetState();
 
-/* Multi-pin, hidden, custom icon & per-device alert helpers */
+/* Multi-pin, hidden, custom icon, per-device style/scale & alert helpers */
 bool IsDevicePinned(const UiState &st, const char *device_id);
 bool IsDeviceHidden(const UiState &st, const char *device_id);
 bool HasDeviceKindOverride(const UiState &st, const char *device_id);
 octans_device_kind_t GetDeviceKindOverride(const UiState &st, const char *device_id);
+bool HasDeviceStyleOverride(const UiState &st, const char *device_id);
+TrayStyle GetEffectiveDeviceStyle(const UiState &st, const char *device_id);
+bool HasDeviceScaleOverride(const UiState &st, const char *device_id);
+float GetEffectiveDeviceScale(const UiState &st, const char *device_id);
 bool IsDeviceAlertEnabled(const UiState &st, const char *device_id);
 int GetDeviceAlertThreshold(const UiState &st, const char *device_id);
 size_t CountActivePinnedDevices(const UiState &st);
@@ -378,9 +399,12 @@ void ActionTriggerFullScan();
 void ActionTogglePinDevice(const char *device_id);
 void ActionRemoveDevice(const char *device_id);
 void ActionSetDeviceKind(const char *device_id, octans_device_kind_t kind);
+void ActionSetDeviceStyle(const char *device_id, int style_or_reset);
+void ActionSetDeviceScale(const char *device_id, float scale_or_reset);
 void ActionSetDeviceAlert(const char *device_id, bool enabled, int threshold);
 void ActionShowContextMenu(int screen_x, int screen_y, int clicked_device_index, MenuMode mode);
 void ActionPromptRenameDevice(int device_index);
+void ActionRenameDeviceInline(int device_index, const wchar_t *raw_name);
 void ActionToggleTrayStyle(TrayStyle style);
 void ActionSetTrayScale(float scale);
 void ActionSavePanelPosition(int x, int y);

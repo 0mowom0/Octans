@@ -78,6 +78,10 @@ int octans_merge_set_alias(octans_merge_state_t *m, const char *device_id, const
                 m->slots[i].view.name[63] = L'\0';
             } else {
                 m->slots[i].alias[0] = L'\0';
+                if (m->slots[i].raw_name[0]) {
+                    wcsncpy(m->slots[i].view.name, m->slots[i].raw_name, 63);
+                    m->slots[i].view.name[63] = L'\0';
+                }
             }
             break;
         }

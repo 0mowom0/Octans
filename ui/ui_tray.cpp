@@ -817,14 +817,43 @@ void TraySyncAll(
     }
 
     if (matched_count == 0) {
-        /* Zero pinned devices -> ALWAYS show standalone transparent Octans Logo on Slot 0! */
+        /* Zero pinned devices -> ALWAYS show standalone transparent Octans Logo on Slot 0,
+         * with hover tooltip listing detected device names and battery percentages. */
         wchar_t tip[128] = {};
         if (count > 0) {
-            _snwprintf(tip, 127, L"Octans \u00b7 %u \u53f0\u65e0\u7ebf\u5916\u8bbe", static_cast<unsigned>(count));
+            size_t pos = 0;
+            size_t shown = 0;
+            for (size_t i = 0; i < count; ++i) {
+                wchar_t line[96] = {};
+                FormatSingleDeviceLine(devices[i], line, 96, shown > 0);
+                size_t llen = wcslen(line);
+                size_t reserve = (i + 1 < count) ? 16u : 0u;
+                if (pos + llen + reserve >= 127u) {
+                    if (shown == 0) {
+                        size_t take = (127u > pos + reserve) ? (127u - pos - reserve) : 0u;
+                        if (take > llen) take = llen;
+                        if (take > 0) {
+                            wmemcpy(tip + pos, line, take);
+                            pos += take;
+                            tip[pos] = L'\0';
+                            shown++;
+                        }
+                    }
+                    break;
+                }
+                wmemcpy(tip + pos, line, llen);
+                pos += llen;
+                tip[pos] = L'\0';
+                shown++;
+            }
+            if (shown < count && pos + 10u < 127u) {
+                _snwprintf(tip + pos, 127u - pos, L"\n...\u7b49 %u \u53f0", static_cast<unsigned>(count));
+                tip[127] = L'\0';
+            }
         } else {
             wcsncpy(tip, L"Octans \u00b7 \u672a\u68c0\u6d4b\u5230\u65e0\u7ebf\u5916\u8bbe", 127);
+            tip[127] = L'\0';
         }
-        tip[127] = L'\0';
         UpsertTraySlot(0, nullptr, nullptr, tip, style, tray_scale, icon_px, tb_dark);
         for (size_t s = 1; s < MAX_DEVICES; ++s) {
             if (g_tray.slots[s].active) RemoveTraySlot(g_tray.slots[s]);
@@ -832,11 +861,14 @@ void TraySyncAll(
         return;
     }
 
+    const UiState &st = GetState();
     for (size_t s = 0; s < matched_count; ++s) {
         const octans_device_view_t &dev = devices[matched[s]];
         wchar_t tip[128] = {};
         BuildPinnedDeviceTooltip(tip, 128, dev);
-        UpsertTraySlot(s, dev.id, &dev, tip, style, tray_scale, icon_px, tb_dark);
+        TrayStyle dev_style = GetEffectiveDeviceStyle(st, dev.id);
+        float dev_scale = GetEffectiveDeviceScale(st, dev.id);
+        UpsertTraySlot(s, dev.id, &dev, tip, dev_style, dev_scale, icon_px, tb_dark);
     }
 
     for (size_t s = matched_count; s < MAX_DEVICES; ++s) {

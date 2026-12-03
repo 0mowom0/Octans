@@ -31,6 +31,8 @@ bool CreateOctansDigitFormat(
 
 /* Primary GDI font family name for native child EDIT controls. */
 const wchar_t *GetEditControlFontFamily();
+/* Script-aware GDI font family matching DirectWrite primary/fallback for inline EDIT controls. */
+const wchar_t *GetEditControlFontFamilyForText(const wchar_t *text);
 
 } /* namespace octans_ui */
 

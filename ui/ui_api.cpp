@@ -150,6 +150,70 @@ static void LoadUiConfig() {
         }
     }
 
+    g_state.style_override_count = 0;
+    for (size_t i = 0; i < MAX_DEVICES; ++i) {
+        g_state.style_overrides[i].id[0] = '\0';
+        g_state.style_overrides[i].style = 0;
+    }
+    wchar_t style_sec[2048] = {};
+    if (GetPrivateProfileSectionW(L"DeviceStyles", style_sec, 2048, ini) > 0) {
+        const wchar_t *p = style_sec;
+        while (*p != L'\0' && g_state.style_override_count < MAX_DEVICES) {
+            const wchar_t *eq = wcschr(p, L'=');
+            if (eq && eq > p && eq[1] != L'\0') {
+                int sv = _wtoi(eq + 1);
+                if (sv >= 0 && sv <= 2) {
+                    wchar_t wid[64] = {};
+                    size_t wlen = static_cast<size_t>(eq - p);
+                    if (wlen >= 64) wlen = 63;
+                    wmemcpy(wid, p, wlen);
+                    wid[wlen] = L'\0';
+                    char id_u8[64] = {};
+                    WideCharToMultiByte(CP_UTF8, 0, wid, -1, id_u8, sizeof(id_u8), nullptr, nullptr);
+                    if (id_u8[0]) {
+                        auto &so = g_state.style_overrides[g_state.style_override_count++];
+                        strncpy(so.id, id_u8, 63);
+                        so.id[63] = '\0';
+                        so.style = static_cast<uint8_t>(sv);
+                    }
+                }
+            }
+            p += wcslen(p) + 1;
+        }
+    }
+
+    g_state.scale_override_count = 0;
+    for (size_t i = 0; i < MAX_DEVICES; ++i) {
+        g_state.scale_overrides[i].id[0] = '\0';
+        g_state.scale_overrides[i].scale = kDefaultTrayScale;
+    }
+    wchar_t scale_sec[2048] = {};
+    if (GetPrivateProfileSectionW(L"DeviceScales", scale_sec, 2048, ini) > 0) {
+        const wchar_t *p = scale_sec;
+        while (*p != L'\0' && g_state.scale_override_count < MAX_DEVICES) {
+            const wchar_t *eq = wcschr(p, L'=');
+            if (eq && eq > p && eq[1] != L'\0') {
+                int spct = _wtoi(eq + 1);
+                if (spct >= 0 && spct <= 150) {
+                    wchar_t wid[64] = {};
+                    size_t wlen = static_cast<size_t>(eq - p);
+                    if (wlen >= 64) wlen = 63;
+                    wmemcpy(wid, p, wlen);
+                    wid[wlen] = L'\0';
+                    char id_u8[64] = {};
+                    WideCharToMultiByte(CP_UTF8, 0, wid, -1, id_u8, sizeof(id_u8), nullptr, nullptr);
+                    if (id_u8[0]) {
+                        auto &sc = g_state.scale_overrides[g_state.scale_override_count++];
+                        strncpy(sc.id, id_u8, 63);
+                        sc.id[63] = '\0';
+                        sc.scale = ClampF(static_cast<float>(spct) / 100.0f, 0.0f, kMaxTrayScale);
+                    }
+                }
+            }
+            p += wcslen(p) + 1;
+        }
+    }
+
     g_state.alert_config_count = 0;
     for (size_t i = 0; i < MAX_DEVICES; ++i) {
         g_state.alert_configs[i].id[0] = '\0';
@@ -287,6 +351,47 @@ octans_device_kind_t GetDeviceKindOverride(const UiState &st, const char *device
         }
     }
     return OCTANS_DEV_UNKNOWN;
+}
+
+bool HasDeviceStyleOverride(const UiState &st, const char *device_id) {
+    if (!device_id || !device_id[0]) return false;
+    for (size_t i = 0; i < st.style_override_count && i < MAX_DEVICES; ++i) {
+        if (strcmp(st.style_overrides[i].id, device_id) == 0) return true;
+    }
+    return false;
+}
+
+TrayStyle GetEffectiveDeviceStyle(const UiState &st, const char *device_id) {
+    if (device_id && device_id[0]) {
+        for (size_t i = 0; i < st.style_override_count && i < MAX_DEVICES; ++i) {
+            if (strcmp(st.style_overrides[i].id, device_id) == 0) {
+                uint8_t s = st.style_overrides[i].style;
+                if (s == 1) return TRAY_STYLE_NEBULA;
+                if (s == 2) return TRAY_STYLE_PULSAR;
+                return TRAY_STYLE_OCTANS;
+            }
+        }
+    }
+    return st.tray_style;
+}
+
+bool HasDeviceScaleOverride(const UiState &st, const char *device_id) {
+    if (!device_id || !device_id[0]) return false;
+    for (size_t i = 0; i < st.scale_override_count && i < MAX_DEVICES; ++i) {
+        if (strcmp(st.scale_overrides[i].id, device_id) == 0) return true;
+    }
+    return false;
+}
+
+float GetEffectiveDeviceScale(const UiState &st, const char *device_id) {
+    if (device_id && device_id[0]) {
+        for (size_t i = 0; i < st.scale_override_count && i < MAX_DEVICES; ++i) {
+            if (strcmp(st.scale_overrides[i].id, device_id) == 0) {
+                return ClampF(st.scale_overrides[i].scale, 0.0f, kMaxTrayScale);
+            }
+        }
+    }
+    return st.tray_scale;
 }
 
 bool IsDeviceAlertEnabled(const UiState &st, const char *device_id) {
@@ -493,6 +598,9 @@ static void CommitDeviceSnapshotNow(const octans_device_view_t *devices, size_t 
     FilterAndStoreDevices(devices, count);
     PanelOnDevicesChanged(g_state.devices, g_state.device_count);
     TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
+    if (g_state.active_menu_hwnd && IsWindow(g_state.active_menu_hwnd)) {
+        InvalidateRect(g_state.active_menu_hwnd, nullptr, FALSE);
+    }
     EvaluateLowBatteryAlerts();
 
     if (was_scanning) {
@@ -680,6 +788,109 @@ void ActionSetDeviceKind(const char *device_id, octans_device_kind_t kind) {
     TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
 }
 
+void ActionSetDeviceStyle(const char *device_id, int style_or_reset) {
+    if (!device_id || !device_id[0]) return;
+
+    int found = -1;
+    for (size_t i = 0; i < g_state.style_override_count && i < MAX_DEVICES; ++i) {
+        if (strcmp(g_state.style_overrides[i].id, device_id) == 0) {
+            found = static_cast<int>(i);
+            break;
+        }
+    }
+
+    if (style_or_reset < 0 || style_or_reset > 2) {
+        if (found >= 0) {
+            for (size_t j = static_cast<size_t>(found); j + 1 < g_state.style_override_count; ++j) {
+                g_state.style_overrides[j] = g_state.style_overrides[j + 1];
+            }
+            g_state.style_override_count--;
+            g_state.style_overrides[g_state.style_override_count].id[0] = '\0';
+            g_state.style_overrides[g_state.style_override_count].style = 0;
+        }
+    } else {
+        size_t slot = (found >= 0)
+            ? static_cast<size_t>(found)
+            : ((g_state.style_override_count < MAX_DEVICES) ? g_state.style_override_count++ : 0);
+        strncpy(g_state.style_overrides[slot].id, device_id, 63);
+        g_state.style_overrides[slot].id[63] = '\0';
+        g_state.style_overrides[slot].style = static_cast<uint8_t>(style_or_reset);
+    }
+
+    if (g_state.demo_hooks.on_action == nullptr) {
+        wchar_t dir[MAX_PATH] = {};
+        wchar_t ini[MAX_PATH] = {};
+        GetUiIniPath(dir, ini);
+        if (dir[0]) CreateDirectoryW(dir, nullptr);
+        wchar_t wid[64] = {};
+        MultiByteToWideChar(CP_UTF8, 0, device_id, -1, wid, 64);
+        if (wid[0]) {
+            if (style_or_reset < 0 || style_or_reset > 2) {
+                WritePrivateProfileStringW(L"DeviceStyles", wid, nullptr, ini);
+            } else {
+                wchar_t vbuf[16] = {};
+                _snwprintf(vbuf, 15, L"%d", style_or_reset);
+                WritePrivateProfileStringW(L"DeviceStyles", wid, vbuf, ini);
+            }
+        }
+    }
+
+    PanelOnStyleChanged();
+    TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
+}
+
+void ActionSetDeviceScale(const char *device_id, float scale_or_reset) {
+    if (!device_id || !device_id[0]) return;
+
+    int found = -1;
+    for (size_t i = 0; i < g_state.scale_override_count && i < MAX_DEVICES; ++i) {
+        if (strcmp(g_state.scale_overrides[i].id, device_id) == 0) {
+            found = static_cast<int>(i);
+            break;
+        }
+    }
+
+    if (scale_or_reset < 0.0f) {
+        if (found >= 0) {
+            for (size_t j = static_cast<size_t>(found); j + 1 < g_state.scale_override_count; ++j) {
+                g_state.scale_overrides[j] = g_state.scale_overrides[j + 1];
+            }
+            g_state.scale_override_count--;
+            g_state.scale_overrides[g_state.scale_override_count].id[0] = '\0';
+            g_state.scale_overrides[g_state.scale_override_count].scale = kDefaultTrayScale;
+        }
+    } else {
+        float clamped = ClampF(scale_or_reset, 0.0f, kMaxTrayScale);
+        size_t slot = (found >= 0)
+            ? static_cast<size_t>(found)
+            : ((g_state.scale_override_count < MAX_DEVICES) ? g_state.scale_override_count++ : 0);
+        strncpy(g_state.scale_overrides[slot].id, device_id, 63);
+        g_state.scale_overrides[slot].id[63] = '\0';
+        g_state.scale_overrides[slot].scale = clamped;
+    }
+
+    if (g_state.demo_hooks.on_action == nullptr) {
+        wchar_t dir[MAX_PATH] = {};
+        wchar_t ini[MAX_PATH] = {};
+        GetUiIniPath(dir, ini);
+        if (dir[0]) CreateDirectoryW(dir, nullptr);
+        wchar_t wid[64] = {};
+        MultiByteToWideChar(CP_UTF8, 0, device_id, -1, wid, 64);
+        if (wid[0]) {
+            if (scale_or_reset < 0.0f) {
+                WritePrivateProfileStringW(L"DeviceScales", wid, nullptr, ini);
+            } else {
+                int pct = static_cast<int>(roundf(ClampF(scale_or_reset, 0.0f, kMaxTrayScale) * 100.0f));
+                wchar_t vbuf[16] = {};
+                _snwprintf(vbuf, 15, L"%d", pct);
+                WritePrivateProfileStringW(L"DeviceScales", wid, vbuf, ini);
+            }
+        }
+    }
+
+    TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
+}
+
 void ActionSetDeviceAlert(const char *device_id, bool enabled, int threshold) {
     if (!device_id || !device_id[0]) return;
     if (threshold < kMinAlertPct) threshold = kMinAlertPct;
@@ -774,6 +985,44 @@ void ActionTogglePinDevice(const char *device_id) {
     TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
 }
 
+void ActionRenameDeviceInline(int device_index, const wchar_t *raw_name) {
+    if (device_index < 0 || static_cast<size_t>(device_index) >= g_state.device_count) return;
+    const octans_device_view_t &dev = g_state.devices[device_index];
+
+    char id_copy[64] = {};
+    strncpy(id_copy, dev.id, sizeof(id_copy) - 1);
+
+    wchar_t trimmed[64] = {};
+    if (raw_name) {
+        size_t s = 0;
+        while (raw_name[s] == L' ' || raw_name[s] == L'\t' || raw_name[s] == L'\r' || raw_name[s] == L'\n') ++s;
+        size_t e = wcslen(raw_name);
+        while (e > s && (raw_name[e - 1] == L' ' || raw_name[e - 1] == L'\t' || raw_name[e - 1] == L'\r' || raw_name[e - 1] == L'\n')) --e;
+        if (e > s) {
+            size_t n = e - s;
+            if (n > 63) n = 63;
+            wmemcpy(trimmed, raw_name + s, n);
+            trimmed[n] = L'\0';
+        }
+    }
+
+    if (g_state.ops.set_device_alias) {
+        g_state.ops.set_device_alias(g_state.backend_ctx, id_copy, trimmed);
+    }
+    if (trimmed[0] != L'\0') {
+        for (size_t i = 0; i < g_state.device_count; ++i) {
+            if (strcmp(g_state.devices[i].id, id_copy) == 0) {
+                wcsncpy(g_state.devices[i].name, trimmed, 63);
+                g_state.devices[i].name[63] = L'\0';
+                break;
+            }
+        }
+        PanelOnDevicesChanged(g_state.devices, g_state.device_count);
+        PanelOnPinnedChanged();
+        TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
+    }
+}
+
 void ActionPromptRenameDevice(int device_index) {
     if (device_index < 0 || static_cast<size_t>(device_index) >= g_state.device_count) return;
     const octans_device_view_t &dev = g_state.devices[device_index];
@@ -788,21 +1037,37 @@ void ActionPromptRenameDevice(int device_index) {
     bool ok = ShowRenameAliasDialog(PanelGetHwnd(), g_state.is_dark, cur_name, new_alias, 64);
     g_state.modal_open = false;
 
-    if (ok && new_alias[0] != L'\0') {
+    if (ok) {
+        /* Trim whitespace; empty input restores default device name (never blank). */
+        size_t s = 0;
+        while (new_alias[s] == L' ' || new_alias[s] == L'\t') ++s;
+        size_t e = wcslen(new_alias);
+        while (e > s && (new_alias[e - 1] == L' ' || new_alias[e - 1] == L'\t')) --e;
+        wchar_t trimmed[64] = {};
+        if (e > s) {
+            size_t n = e - s;
+            if (n > 63) n = 63;
+            wmemcpy(trimmed, new_alias + s, n);
+            trimmed[n] = L'\0';
+        }
         if (g_state.ops.set_device_alias) {
-            g_state.ops.set_device_alias(g_state.backend_ctx, id_copy, new_alias);
+            g_state.ops.set_device_alias(g_state.backend_ctx, id_copy, trimmed);
         }
-        /* Reflect locally right away in case backend updates asynchronously */
-        for (size_t i = 0; i < g_state.device_count; ++i) {
-            if (strcmp(g_state.devices[i].id, id_copy) == 0) {
-                wcsncpy(g_state.devices[i].name, new_alias, 63);
-                g_state.devices[i].name[63] = L'\0';
-                break;
+        if (trimmed[0] != L'\0') {
+            /* Reflect locally right away in case backend updates asynchronously */
+            for (size_t i = 0; i < g_state.device_count; ++i) {
+                if (strcmp(g_state.devices[i].id, id_copy) == 0) {
+                    wcsncpy(g_state.devices[i].name, trimmed, 63);
+                    g_state.devices[i].name[63] = L'\0';
+                    break;
+                }
             }
+            PanelOnDevicesChanged(g_state.devices, g_state.device_count);
+            PanelOnPinnedChanged(); /* Synchronous immediate repaint */
+            TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
+        } else if (g_state.ops.request_refresh) {
+            g_state.ops.request_refresh(g_state.backend_ctx);
         }
-        PanelOnDevicesChanged(g_state.devices, g_state.device_count);
-        PanelOnPinnedChanged(); /* Synchronous immediate repaint */
-        TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
     }
     if (PanelIsVisible()) {
         SetForegroundWindow(PanelGetHwnd());
@@ -927,11 +1192,17 @@ void ActionSetDemoHooks(const DemoMenuHooks *hooks) {
         g_state.pinned_count = 0;
         g_state.hidden_count = 0;
         g_state.kind_override_count = 0;
+        g_state.style_override_count = 0;
+        g_state.scale_override_count = 0;
         for (size_t i = 0; i < MAX_DEVICES; ++i) {
             g_state.pinned_ids[i][0] = '\0';
             g_state.hidden_ids[i][0] = '\0';
             g_state.kind_overrides[i].id[0] = '\0';
             g_state.kind_overrides[i].kind = OCTANS_DEV_UNKNOWN;
+            g_state.style_overrides[i].id[0] = '\0';
+            g_state.style_overrides[i].style = 0;
+            g_state.scale_overrides[i].id[0] = '\0';
+            g_state.scale_overrides[i].scale = kDefaultTrayScale;
         }
         TraySyncAll(g_state.devices, g_state.device_count, g_state.pinned_ids, g_state.pinned_count, g_state.tray_style, g_state.tray_scale);
     } else {

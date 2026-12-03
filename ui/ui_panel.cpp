@@ -1099,7 +1099,8 @@ static void RenderPanel(HDC paint_dc = nullptr) {
             ctx->DrawRoundedRectangle(MakeRoundedRect(cbr, kCardRadius - 0.5f, kCardRadius - 0.5f), brush.Get(), is_pinned ? 1.35f : 1.0f);
 
             /* Multi-pin badge at top-right: always visible when pinned, subtle outline on hover */
-            D2D1_COLOR_F accent = GetDeviceAccentColor(d, pal, st.tray_style);
+            TrayStyle card_style = GetEffectiveDeviceStyle(st, d.id);
+            D2D1_COLOR_F accent = GetDeviceAccentColor(d, pal, card_style);
             if (is_pinned || ht > 0.04f) {
                 float px = cr.right - 14.0f;
                 float py = cr.top + 14.0f;
@@ -1126,7 +1127,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                 ctx->DrawEllipse(MakeEllipse(cx, ring_cy, halo_r, halo_r), brush.Get(), 2.2f * pulse);
             }
 
-            if (st.tray_style == TRAY_STYLE_OCTANS) {
+            if (card_style == TRAY_STYLE_OCTANS) {
                 /* Scheme 1 (Octans, Default): Translucent 3-stop gradient liquid silhouette + gentle dual-layer wave */
                 LiquidGradientColors lc = GetDeviceLiquidColors(d, pal);
                 float ca = content_alpha * card_alpha;
@@ -1155,7 +1156,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
                     set_card_col(accent);
                     DrawLightningBolt(g_panel.d2d_factory.Get(), ctx, brush.Get(), bx, by, 5.4f);
                 }
-            } else if (st.tray_style == TRAY_STYLE_PULSAR) {
+            } else if (card_style == TRAY_STYLE_PULSAR) {
                 /* Scheme 3 (Pulsar): 12-Segment Precision Radial Dial + sleek outline icon */
                 ComPtr<ID2D1SolidColorBrush> act_b, trk_b;
                 D2D1_COLOR_F ac = accent;
@@ -1267,7 +1268,7 @@ static void RenderPanel(HDC paint_dc = nullptr) {
             if (sem_kind == 1) {
                 set_card_col(pal.ring_low, 0.94f);
             } else if (sem_kind == 2) {
-                set_card_col((st.tray_style == TRAY_STYLE_OCTANS && d.power_state == OCTANS_PWR_CHARGING)
+                set_card_col((card_style == TRAY_STYLE_OCTANS && d.power_state == OCTANS_PWR_CHARGING)
                     ? (st.is_dark ? HexColor(0x38BDF8, 1.0f) : HexColor(0x0284C7, 1.0f))
                     : pal.ring_charging, 0.94f);
             } else if (sem_kind == 3) {
@@ -1637,9 +1638,10 @@ static void StepAnimations() {
 
     /* 6. Gentle flowing dual-layer water wave for Octans (default liquid) style while panel is open */
     bool liquid_wave_active = false;
-    if (st.tray_style == TRAY_STYLE_OCTANS && st.device_count > 0 && st.scan_phase == SCAN_IDLE) {
+    if (st.device_count > 0 && st.scan_phase == SCAN_IDLE) {
         for (size_t i = 0; i < st.device_count && i < MAX_DEVICES; ++i) {
-            if (!IsDeviceMuted(st.devices[i]) && st.devices[i].battery_percent > 0 && st.devices[i].battery_percent < 100) {
+            if (GetEffectiveDeviceStyle(st, st.devices[i].id) == TRAY_STYLE_OCTANS &&
+                !IsDeviceMuted(st.devices[i]) && st.devices[i].battery_percent > 0 && st.devices[i].battery_percent < 100) {
                 liquid_wave_active = true;
                 break;
             }
@@ -2201,7 +2203,14 @@ void PanelOnPinnedChanged() {
 void PanelOnStyleChanged() {
     if (PanelIsVisible()) {
         RenderPanel();
-        if (GetState().tray_style == TRAY_STYLE_OCTANS) {
+        const UiState &st = GetState();
+        bool any_octans = (st.tray_style == TRAY_STYLE_OCTANS);
+        for (size_t i = 0; !any_octans && i < st.device_count && i < MAX_DEVICES; ++i) {
+            if (GetEffectiveDeviceStyle(st, st.devices[i].id) == TRAY_STYLE_OCTANS) {
+                any_octans = true;
+            }
+        }
+        if (any_octans) {
             StartAnimTimer(false);
         }
     }

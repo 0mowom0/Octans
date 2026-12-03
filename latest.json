@@ -1,9 +1,9 @@
 {
-  "version": "1.2.28",
-  "notes": "v1.2.28：合入社区 PR #53（罗技 PRO X SUPERLIGHT 型号名校正与静默唤醒重试）；新增星闪（NearLink）连接类型并适配雷神 ML903 星闪版；新增 PMO Aurora80 / WAVE 75 / PMO 80 / P75 与狼蛛 AULA F87 Pro V2 支持；修复因科特 Incott G23 Pro（长句柄被动推送）、西伯利亚 CROCIRIS X7（2.4G 误报充电与有线双卡）、罗技 MX Lift 蓝牙双卡去重、iKF V11 Pro 2.0/7.1 协议兼容以及 VIA/ATK HFD 误报 0% 问题（覆盖 84 家品牌，1796 项单测 100% 通过）。",
-  "sha256": "0EE841777474FB2DF8A5C916F4590EE7653C9E6E0B44ECB4DBF650A72B504D71",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.28/Octans-Setup-v1.2.28.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.28/Octans-Setup-v1.2.28.exe",
+  "version": "1.2.29",
+  "notes": "v1.2.29：重构全局与单设备右键菜单结构——右上角「…」清晰标识「显示样式（全局）」与「托盘图标大小（全局）」并精简冗余项；面板卡片与已固定托盘图标右键均支持按单台设备独立配置显示样式、托盘图标大小（支持一键恢复全局）；新增菜单内原地内联重命名（支持点击「重命名」或双击设备名直接编辑，回车/失焦/点「确认」生效，清空恢复默认名称），并将「删除此设备」醒目标红；修复未固定任何设备时托盘 Octans Logo 右键误现单设备设置的问题，并支持悬浮查看已检测设备名称与电量。",
+  "sha256": "17AA7639F915D5BE6F7AE0DAAA2ED38471BE49FAF03B2CB17E741F0127B3EE14",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.29/Octans-Setup-v1.2.29.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.29/Octans-Setup-v1.2.29.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

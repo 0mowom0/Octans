@@ -124,7 +124,7 @@ static void RenderRenameSheetToDC(RenameSheetState &st, HDC target_dc) {
 
             brush->SetColor(pal.text_secondary);
             rt->DrawText(
-                L"\u81ea\u5b9a\u4e49\u5728\u9762\u677f\u4e0e\u6258\u76d8\u4e2d\u663e\u793a\u7684\u540d\u79f0", 15,
+                L"\u81ea\u5b9a\u4e49\u540d\u79f0\uff08\u6e05\u7a7a\u4fdd\u5b58\u53ef\u6062\u590d\u9ed8\u8ba4\u540d\u79f0\uff09", 18,
                 st.fmt_sub.Get(),
                 MakeRect(20.0f, 38.0f, st.logical_w - 20.0f, 56.0f),
                 brush.Get()

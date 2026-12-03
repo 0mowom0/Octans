@@ -296,4 +296,24 @@ const wchar_t *GetEditControlFontFamily() {
     return g_fonts.noto_path[0] ? L"Noto Serif SC" : L"Anthropic Serif Web Text";
 }
 
+const wchar_t *GetEditControlFontFamilyForText(const wchar_t *text) {
+    if (!g_fonts.initialized) FontsInit();
+    bool has_non_latin = false;
+    if (text) {
+        for (const wchar_t *p = text; *p; ++p) {
+            if (*p > 0x024Fu) {
+                has_non_latin = true;
+                break;
+            }
+        }
+    }
+    if (!has_non_latin && g_fonts.loaded_anthropic_gdi) {
+        return L"Anthropic Serif Web Text";
+    }
+    if (g_fonts.loaded_noto_gdi) {
+        return L"Noto Serif SC";
+    }
+    return g_fonts.loaded_anthropic_gdi ? L"Anthropic Serif Web Text" : L"Segoe UI";
+}
+
 } /* namespace octans_ui */
