@@ -39,7 +39,8 @@ typedef enum octans_conn_kind {
     OCTANS_CONN_UNKNOWN = 0,
     OCTANS_CONN_DONGLE_24G,
     OCTANS_CONN_BLUETOOTH,
-    OCTANS_CONN_WIRED
+    OCTANS_CONN_WIRED,
+    OCTANS_CONN_NEARLINK
 } octans_conn_kind_t;
 
 /** Power & connectivity state of the peripheral. */

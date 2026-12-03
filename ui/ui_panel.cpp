@@ -614,6 +614,7 @@ static const wchar_t *FormatConnShort(octans_conn_kind_t c) {
         case OCTANS_CONN_DONGLE_24G: return L"2.4G";
         case OCTANS_CONN_BLUETOOTH:  return L"\u84dd\u7259";
         case OCTANS_CONN_WIRED:      return L"\u6709\u7ebf";
+        case OCTANS_CONN_NEARLINK:   return L"\u661f\u95ea";
         default:                     return L"";
     }
 }

@@ -93,15 +93,17 @@ static int is_bt_id(const char *id) {
     return id && strncmp(id, "bt:", 3) == 0;
 }
 
-/* Extract lowercase alphanumeric core model token, stripping leading brand names
- * and trailing generic transport/category words so HID++ & Windows BT / wired paths
- * of the same physical mouse unify cleanly without colliding distinct models. */
-static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    if (!name || !name[0]) return;
+/* Extract normalized alphanumeric tokens, stripping leading brand names and
+ * trailing generic transport/category words so HID++ & Windows BT / wired paths
+ * of the same physical peripheral unify cleanly without colliding distinct models. */
+static size_t extract_core_model_tokens(const wchar_t *name,
+                                        char tokens[12][24],
+                                        char *joined,
+                                        size_t joined_cap) {
+    if (joined && joined_cap > 0) joined[0] = '\0';
+    if (!name || !name[0]) return 0;
 
-    char tokens[12][24];
+    char raw[12][24];
     size_t tok_n = 0;
     size_t i = 0;
     while (name[i] && tok_n < 12) {
@@ -117,11 +119,11 @@ static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap
                            (name[i] >= L'0' && name[i] <= L'9'))) {
             wchar_t c = name[i++];
             if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
-            if (len + 1 < sizeof(tokens[0])) {
-                tokens[tok_n][len++] = (char)c;
+            if (len + 1 < sizeof(raw[0])) {
+                raw[tok_n][len++] = (char)c;
             }
         }
-        tokens[tok_n][len] = '\0';
+        raw[tok_n][len] = '\0';
         if (len > 0) ++tok_n;
     }
 
@@ -130,12 +132,13 @@ static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap
     static const char *const kLeadBrands[] = {
         "logitech", "logi", "razer", "corsair", "steelseries", "hyperx",
         "asus", "rog", "rapoo", "keychron", "mchose", "atk", "aula",
-        "ajazz", "dareu", "iqunix", "durgod", "edifier", "hecate", "huazai"
+        "ajazz", "dareu", "iqunix", "durgod", "edifier", "hecate", "huazai",
+        "crociris", "incott", "thunderobot", "machenike"
     };
     while (start < end) {
         int matched = 0;
         for (size_t b = 0; b < sizeof(kLeadBrands) / sizeof(kLeadBrands[0]); ++b) {
-            if (strcmp(tokens[start], kLeadBrands[b]) == 0) {
+            if (strcmp(raw[start], kLeadBrands[b]) == 0) {
                 matched = 1;
                 break;
             }
@@ -146,12 +149,13 @@ static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap
 
     static const char *const kTrailNoise[] = {
         "mouse", "keyboard", "headset", "wireless", "wired", "gaming", "lightspeed",
-        "receiver", "dongle", "bluetooth", "ble", "bt", "le", "24g", "usb", "device"
+        "receiver", "dongle", "bluetooth", "ble", "bt", "le", "24g", "usb", "device",
+        "ergonomic", "optical", "illuminated", "rechargeable", "8k", "4k", "2k", "1k"
     };
     while (end > start) {
         int matched = 0;
         for (size_t t = 0; t < sizeof(kTrailNoise) / sizeof(kTrailNoise[0]); ++t) {
-            if (strcmp(tokens[end - 1], kTrailNoise[t]) == 0) {
+            if (strcmp(raw[end - 1], kTrailNoise[t]) == 0) {
                 matched = 1;
                 break;
             }
@@ -160,26 +164,113 @@ static void normalize_core_model_name(const wchar_t *name, char *out, size_t cap
         --end;
     }
 
+    size_t out_n = 0;
     size_t pos = 0;
     for (size_t k = start; k < end; ++k) {
-        size_t tlen = strlen(tokens[k]);
-        if (pos + tlen >= cap) tlen = (cap > pos + 1) ? (cap - 1 - pos) : 0;
-        if (tlen > 0) {
-            memcpy(out + pos, tokens[k], tlen);
-            pos += tlen;
+        if (tokens) {
+            memcpy(tokens[out_n], raw[k], sizeof(tokens[0]));
+        }
+        ++out_n;
+        if (joined && joined_cap > 0) {
+            size_t tlen = strlen(raw[k]);
+            if (pos + tlen >= joined_cap) tlen = (joined_cap > pos + 1) ? (joined_cap - 1 - pos) : 0;
+            if (tlen > 0) {
+                memcpy(joined + pos, raw[k], tlen);
+                pos += tlen;
+            }
         }
     }
-    out[pos] = '\0';
-
-    /* Reject generic placeholder names that must never cross-merge unrelated devices. */
-    if (pos < 3 ||
-        strcmp(out, "hid") == 0 ||
-        strcmp(out, "usbreceiver") == 0 ||
-        strcmp(out, "logitechdevice") == 0 ||
-        strcmp(out, "bluetoothdevice") == 0 ||
-        strcmp(out, "wirelessmouse") == 0) {
-        out[0] = '\0';
+    if (joined && joined_cap > 0) {
+        joined[pos] = '\0';
+        int short_model_code = (pos == 2 &&
+                                ((joined[0] >= 'a' && joined[0] <= 'z' && joined[1] >= '0' && joined[1] <= '9') ||
+                                 (joined[0] >= '0' && joined[0] <= '9' && joined[1] >= 'a' && joined[1] <= 'z')));
+        /* Reject generic placeholder names that must never cross-merge unrelated devices. */
+        if ((pos < 3 && !short_model_code) ||
+            strcmp(joined, "hid") == 0 ||
+            strcmp(joined, "usbreceiver") == 0 ||
+            strcmp(joined, "logitechdevice") == 0 ||
+            strcmp(joined, "bluetoothdevice") == 0 ||
+            strcmp(joined, "wirelessmouse") == 0) {
+            joined[0] = '\0';
+            return 0;
+        }
     }
+    return out_n;
+}
+
+static int name_is_receiver_label(const wchar_t *name) {
+    if (!name || !name[0]) return 0;
+    for (size_t i = 0; name[i]; ++i) {
+        static const char *const kKw[2] = { "receiver", "dongle" };
+        for (size_t k = 0; k < 2; ++k) {
+            const char *kw = kKw[k];
+            size_t j = 0;
+            while (kw[j] && name[i + j]) {
+                wchar_t c = name[i + j];
+                if (c >= L'A' && c <= L'Z') c = (wchar_t)(c - L'A' + L'a');
+                if (c != (wchar_t)kw[j]) break;
+                ++j;
+            }
+            if (!kw[j]) return 1;
+        }
+    }
+    return 0;
+}
+
+static int tokens_lead_prefix_match(const char a_tok[12][24], size_t a_n,
+                                    const char b_tok[12][24], size_t b_n) {
+    if (a_n == 0 || b_n == 0) return 0;
+    size_t n = (a_n < b_n) ? a_n : b_n;
+    for (size_t k = 0; k < n; ++k) {
+        if (strcmp(a_tok[k], b_tok[k]) != 0) return 0;
+    }
+    return 1;
+}
+
+static int is_bt_descriptive_suffix_token(const char *tok) {
+    if (!tok) return 0;
+    size_t len = strlen(tok);
+    if (len < 4u) return 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (tok[i] < 'a' || tok[i] > 'z') return 0;
+    }
+    /* Block tokens that distinguish separate hardware variants / SKUs. */
+    static const char *const kVariantWords[] = {
+        "pro", "max", "ultra", "mini", "lite", "plus", "air", "nano",
+        "superlight", "hero", "dex", "master", "anywhere", "keys",
+        "pebble", "signature", "edition", "creator", "se", "esports"
+    };
+    for (size_t i = 0; i < sizeof(kVariantWords) / sizeof(kVariantWords[0]); ++i) {
+        if (strcmp(tok, kVariantWords[i]) == 0) return 0;
+    }
+    return 1;
+}
+
+/* Cross-protocol BT dedup helper: handles short Windows BT friendly names (e.g. "LIFT",
+ * "M720") paired with verbose HID++ 2.0 full names (e.g. "LIFT VERTICAL ERGONOMIC MOUSE",
+ * "M720 Triathlon Multi-Device Mouse") while never merging distinct SKUs ("G502" vs "G502 X",
+ * "MX Master 3" vs "MX Master 3S", "Viper V3" vs "Viper V3 Pro"). */
+static int bt_cross_tokens_match(const char a_tok[12][24], size_t a_n, const char *a_core,
+                                 const char b_tok[12][24], size_t b_n, const char *b_core) {
+    if (!a_core[0] || !b_core[0]) return 0;
+    if (strcmp(a_core, b_core) == 0) return 1;
+    if (a_n == 0 || b_n == 0 || a_n == b_n) return 0;
+
+    const char (*short_t)[24] = (a_n < b_n) ? a_tok : b_tok;
+    size_t short_n = (a_n < b_n) ? a_n : b_n;
+    const char *short_core = (a_n < b_n) ? a_core : b_core;
+    const char (*long_t)[24] = (a_n < b_n) ? b_tok : a_tok;
+    size_t long_n = (a_n < b_n) ? b_n : a_n;
+
+    if (strlen(short_core) < 4u) return 0;
+    for (size_t k = 0; k < short_n; ++k) {
+        if (strcmp(short_t[k], long_t[k]) != 0) return 0;
+    }
+    for (size_t k = short_n; k < long_n; ++k) {
+        if (!is_bt_descriptive_suffix_token(long_t[k])) return 0;
+    }
+    return 1;
 }
 
 static int kinds_compatible(octans_device_kind_t a, octans_device_kind_t b) {
@@ -237,8 +328,9 @@ static int find_matching_slot(const octans_merge_state_t *m,
     if (exact >= 0) return exact;
     if (!r->valid || !r->name[0]) return -1;
 
+    char r_tok[12][24];
     char r_core[48];
-    normalize_core_model_name(r->name, r_core, sizeof(r_core));
+    size_t r_tn = extract_core_model_tokens(r->name, r_tok, r_core, sizeof(r_core));
     if (!r_core[0]) return -1;
 
     int r_bt = is_bt_id(key);
@@ -250,26 +342,37 @@ static int find_matching_slot(const octans_merge_state_t *m,
         if (!kinds_compatible(r->kind, s->view.kind)) continue;
 
         const wchar_t *sname = s->raw_name[0] ? s->raw_name : s->view.name;
+        char s_tok[12][24];
         char s_core[48];
-        normalize_core_model_name(sname, s_core, sizeof(s_core));
-        if (!s_core[0] || strcmp(r_core, s_core) != 0) continue;
+        size_t s_tn = extract_core_model_tokens(sname, s_tok, s_core, sizeof(s_core));
+        if (!s_core[0]) continue;
 
         int s_bt = is_bt_id(s->view.id);
         int s_exact_hidpp = is_exact_hidpp_unit_id(s->view.id);
 
         /* Rule 1: Cross-protocol dedup between Windows BT (bt:...) and vendor HID (e.g. Logitech HID++). */
         if (r_bt != s_bt) {
-            return (int)i;
+            if (bt_cross_tokens_match(r_tok, r_tn, r_core, s_tok, s_tn, s_core)) {
+                return (int)i;
+            }
+            continue;
         }
 
-        /* Rule 2: Same vendor + same exact model across different buses (2.4G vs BT vs Wired)
-         * or when one path lacks an exact hidpp:<8hex> unitId (keeps two same-model 2.4G mice
-         * with distinct unitIds separate!). */
+        /* Rule 2: Same vendor + same model across different buses (2.4G vs BT vs Wired vs NearLink),
+         * or shared family receiver label (e.g. "X7 Receiver 8K" <-> "X7 Pro Max Gaming Mouse") on
+         * the same VID across different buses. */
         if (r->vid != 0 && s->view.vid == r->vid) {
             int diff_bus = (r->conn != OCTANS_CONN_UNKNOWN &&
                             s->view.conn != OCTANS_CONN_UNKNOWN &&
                             r->conn != s->view.conn);
-            if (diff_bus || !r_exact_hidpp || !s_exact_hidpp) {
+            if (strcmp(r_core, s_core) == 0) {
+                if (diff_bus || !r_exact_hidpp || !s_exact_hidpp) {
+                    return (int)i;
+                }
+            } else if (diff_bus &&
+                       ((name_is_receiver_label(r->name) && r_tn < s_tn) ||
+                        (name_is_receiver_label(sname) && s_tn < r_tn)) &&
+                       tokens_lead_prefix_match(r_tok, r_tn, s_tok, s_tn)) {
                 return (int)i;
             }
         }
@@ -372,12 +475,15 @@ void octans_merge_apply(octans_merge_state_t *m,
             s->view.is_low_battery = (r->battery_percent >= 0 && r->battery_percent <= 10) ? 1u : 0u;
             s->view.updated_ms = now_ms;
 
-            if (r->name[0]) {
+            if (r->name[0] &&
+                !(s->raw_name[0] && !name_is_receiver_label(s->raw_name) && name_is_receiver_label(r->name))) {
                 wcsncpy(s->raw_name, r->name, 63);
                 s->raw_name[63] = L'\0';
             }
             if (s->alias[0]) {
                 wcsncpy(s->view.name, s->alias, 63);
+            } else if (s->raw_name[0]) {
+                wcsncpy(s->view.name, s->raw_name, 63);
             } else if (r->name[0]) {
                 wcsncpy(s->view.name, r->name, 63);
             }

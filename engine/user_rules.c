@@ -152,6 +152,7 @@ static octans_conn_kind_t parse_conn_str(const char *s) {
     if (!s) return OCTANS_CONN_DONGLE_24G;
     if (_stricmp(s, "bluetooth") == 0 || _stricmp(s, "bt") == 0) return OCTANS_CONN_BLUETOOTH;
     if (_stricmp(s, "wired") == 0 || _stricmp(s, "usb") == 0) return OCTANS_CONN_WIRED;
+    if (_stricmp(s, "nearlink") == 0) return OCTANS_CONN_NEARLINK;
     return OCTANS_CONN_DONGLE_24G;
 }
 

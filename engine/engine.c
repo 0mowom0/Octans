@@ -65,6 +65,7 @@ static const char *conn_to_str(octans_conn_kind_t c) {
     case OCTANS_CONN_DONGLE_24G: return "2.4g";
     case OCTANS_CONN_BLUETOOTH: return "bluetooth";
     case OCTANS_CONN_WIRED: return "wired";
+    case OCTANS_CONN_NEARLINK: return "nearlink";
     default: return "unknown";
     }
 }

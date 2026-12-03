@@ -45,6 +45,7 @@ static const char *conn_label(octans_conn_kind_t c) {
     case OCTANS_CONN_DONGLE_24G: return "2.4G";
     case OCTANS_CONN_BLUETOOTH: return "BT";
     case OCTANS_CONN_WIRED: return "Wired";
+    case OCTANS_CONN_NEARLINK: return "NearLink";
     default: return "-";
     }
 }

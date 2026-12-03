@@ -2699,11 +2699,11 @@ static void test_tier2_70plus_brands(void) {
     /* 10. CROCIRIS X7 (36F9:AA20) & DARKRIM SHADOW (3654:6901 before Jieli) */
     ASSERT_EQ_INT((int)VAR_INDEP_CROCIRIS_X7, first_matching_variant(0x36F9u, 0xAA20u, 0xFF0Au, 0x0001u, 2));
     ASSERT_EQ_INT((int)VAR_INDEP_DARKRIM_SHADOW, first_matching_variant(0x3654u, 0x6901u, 0xFF02u, 0x0002u, 3));
-    const uint8_t cro_ok[8] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01};
+    const uint8_t cro_ok[9] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01, 0x01};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_ok, sizeof(cro_ok), &r));
     ASSERT_EQ_INT(97, r.battery_percent);
-    const uint8_t cro_off[8] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x00};
+    const uint8_t cro_off[9] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01, 0x00};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_off, sizeof(cro_off), &r));
     ASSERT_EQ_INT(1, r.offline);
@@ -2878,8 +2878,8 @@ static void test_v1212_bt_hfp_ikf_kzzi_jd(void) {
     ASSERT_EQ_INT(0, octans_bt_extract_mac(
         L"BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}\\7&1234", mac));
 
-    /* 2. iKF HUB LinkCodec 2.4G headset (0x38B1) */
-    ASSERT_EQ_INT((int)VAR_INDEP_IKF_LINKCODEC, first_matching_variant(0x38B1u, 0x3412u, 0xFF00u, 0x0001u, 3));
+    /* 2. iKF HUB LinkCodec 2.4G headset (0x38B1) & V11 Pro 2.0 XearONE (0x38B1:0x3412) */
+    ASSERT_EQ_INT((int)VAR_INDEP_IKF_LINKCODEC, first_matching_variant(0x38B1u, 0x3415u, 0xFF00u, 0x0001u, 3));
     uint8_t ikf_req[64];
     octans_proto_build_ikf_battery(ikf_req);
     ASSERT_EQ_INT(0x02, ikf_req[0]);
@@ -3938,6 +3938,8 @@ static void test_aula_sc900_pro_8k(void) {
     ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
     info.interface_num = 3;
     wcscpy(info.product, L"INCOTT G23");
+    ASSERT_EQ_INT(VAR_INDEP_AULA_SC900, first_matching_variant_info(&info));
+    wcscpy(info.product, L"Wraith W1");
     ASSERT_EQ_INT(VAR_INDEP_INCOTT_09, first_matching_variant_info(&info));
 
     uint8_t report[33] = {0x09u, 0x5Fu, 0x10u};
@@ -4564,6 +4566,220 @@ static void test_logitech_pro_x_superlight(void) {
     ASSERT_EQ_INT(0, octans_hidpp_parse_battery_voltage(zeros, 16, &r));
 }
 
+static void test_v1228_issues_batch(void) {
+    /* 1. #38 Logitech MX Lift Vertical BT dedup ("LIFT" vs "LIFT VERTICAL ERGONOMIC MOUSE") */
+    octans_merge_state_t m;
+    octans_merge_init(&m);
+
+    octans_proto_reading_t lift[2];
+    octans_reading_init(&lift[0]);
+    lift[0].valid = 1;
+    strcpy(lift[0].stable_id, "bt:BTHLE\\DEV_DBFBD2D48F4A");
+    wcscpy(lift[0].brand, L"Bluetooth");
+    wcscpy(lift[0].name, L"LIFT");
+    lift[0].kind = OCTANS_DEV_OTHER;
+    lift[0].conn = OCTANS_CONN_BLUETOOTH;
+    lift[0].battery_percent = 100;
+    lift[0].power_state = OCTANS_PWR_DISCHARGING;
+
+    octans_reading_init(&lift[1]);
+    lift[1].valid = 1;
+    strcpy(lift[1].stable_id, "hidpp:046d:b031");
+    wcscpy(lift[1].brand, L"Logitech");
+    wcscpy(lift[1].name, L"LIFT VERTICAL ERGONOMIC MOUSE");
+    lift[1].vid = 0x046Du;
+    lift[1].pid = 0xB031u;
+    lift[1].kind = OCTANS_DEV_MOUSE;
+    lift[1].conn = OCTANS_CONN_BLUETOOTH;
+    lift[1].battery_percent = 100;
+    lift[1].power_state = OCTANS_PWR_DISCHARGING;
+
+    octans_merge_apply(&m, lift, 2, 1000);
+    octans_device_view_t views[8];
+    size_t n = octans_merge_export(&m, views, 8);
+    ASSERT_EQ_INT(1, (int)n);
+    ASSERT_EQ_INT(OCTANS_DEV_MOUSE, views[0].kind);
+    ASSERT_EQ_INT(0x046D, views[0].vid);
+
+    /* Reverse order (HID++ first, Windows BT second) must also merge into 1 card */
+    octans_merge_init(&m);
+    octans_proto_reading_t lift_rev[2] = { lift[1], lift[0] };
+    octans_merge_apply(&m, lift_rev, 2, 2000);
+    n = octans_merge_export(&m, views, 8);
+    ASSERT_EQ_INT(1, (int)n);
+
+    /* Negative non-merge checks: distinct SKUs must NEVER cross-merge */
+    octans_merge_init(&m);
+    octans_proto_reading_t diff[2];
+    octans_reading_init(&diff[0]);
+    diff[0].valid = 1; strcpy(diff[0].stable_id, "bt:BTHLE\\DEV_111111111111");
+    wcscpy(diff[0].name, L"G502"); diff[0].kind = OCTANS_DEV_MOUSE; diff[0].conn = OCTANS_CONN_BLUETOOTH; diff[0].battery_percent = 80;
+    octans_reading_init(&diff[1]);
+    diff[1].valid = 1; strcpy(diff[1].stable_id, "hidpp:046d:c547");
+    wcscpy(diff[1].name, L"G502 X"); diff[1].vid = 0x046Du; diff[1].kind = OCTANS_DEV_MOUSE; diff[1].conn = OCTANS_CONN_BLUETOOTH; diff[1].battery_percent = 70;
+    octans_merge_apply(&m, diff, 2, 3000);
+    ASSERT_EQ_INT(2, (int)octans_merge_export(&m, views, 8));
+
+    octans_merge_init(&m);
+    wcscpy(diff[0].name, L"Viper V3");
+    wcscpy(diff[1].name, L"Viper V3 Pro");
+    octans_merge_apply(&m, diff, 2, 4000);
+    ASSERT_EQ_INT(2, (int)octans_merge_export(&m, views, 8));
+
+    /* 2. #39 AULA F87 Pro V2 (Aula Hub 2.9.3: 0C45:FEFE UP=FF60 33B + 38A6 wired UP=FF68 65B) */
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x0C45u; info.pid = 0xFEFEu;
+    info.interface_num = 3; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    info.input_len = 33u; info.output_len = 33u;
+    wcscpy(info.product, L"AULA F87ProV2D Dongle");
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+
+    /* MI=04 UP=FF59 aux endpoint must NOT match VAR_INDEP_AULA_KBD_AA */
+    info.interface_num = 4; info.usage_page = 0xFF59u; info.input_len = 65u; info.output_len = 65u;
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_AULA_KBD_AA);
+
+    /* Wired F87ProV2D (38A6:2711 UP=FF68:0061 65B) matches VAR_INDEP_AULA_KBD_AA */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x38A6u; info.pid = 0x2711u;
+    info.usage_page = 0xFF68u; info.usage = 0x0061u;
+    info.input_len = 65u; info.output_len = 65u;
+    wcscpy(info.product, L"AULA F87ProV2D");
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_KBD_AA, first_matching_variant_info(&info));
+
+    uint8_t f87_rep[33] = {0x00u, 0x55u, 0x10u, 0x18u};
+    f87_rep[26] = 88u; f87_rep[27] = 2u; /* p[17]=88%, p[18]=2 charging */
+    octans_proto_reading_t r;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_indep(f87_rep, sizeof(f87_rep), VAR_INDEP_AULA_KBD_AA, &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 3. #26 iKF V11 Pro 2.0/7.1 (38B1:3412 XearONE + LinkCodec 0xFA 0x0C wrapped reply) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x38B1u; info.pid = 0x3412u;
+    info.usage_page = 0xFF00u; info.usage = 0x0001u;
+    info.input_len = 64u; info.output_len = 64u;
+    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+
+    uint8_t ikf_fa[64] = {0x03u, 0x55u, 0x80u, 0x00u, 0x0Au, 0x00u, 0xFFu, 0x00u, 0x06u, 0xFAu, 0x0Cu, 76u, 0u, 0u, 1u, 0xAAu};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_ikf_linkcodec(ikf_fa, sizeof(ikf_fa), &r));
+    ASSERT_EQ_INT(76, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 4. #52 CROCIRIS X7: d[4]==1 charging only, d[6]==1 full, d[7]==0 wired, d[8]==0 offline + dedup */
+    const uint8_t x7_24g_false_chg[10] = {0x00, 0x55, 0x12, 0x04, 0x00, 0x02, 85, 0x00, 0x01, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(x7_24g_false_chg, sizeof(x7_24g_false_chg), &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    const uint8_t x7_usb_full[10] = {0x00, 0x55, 0x12, 0x04, 0x00, 0x01, 100, 0x01, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(x7_usb_full, sizeof(x7_usb_full), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, r.conn);
+    ASSERT_EQ_INT((int)VAR_INDEP_CROCIRIS_X7, first_matching_variant(0x36F9u, 0xAA23u, 0xFF0Au, 0x0001u, 2));
+
+    octans_merge_init(&m);
+    octans_proto_reading_t x7_pair[2];
+    octans_reading_init(&x7_pair[0]);
+    x7_pair[0].valid = 1; x7_pair[0].vid = 0x36F9u; x7_pair[0].pid = 0xAA20u;
+    strcpy(x7_pair[0].stable_id, "36f9:aa20"); wcscpy(x7_pair[0].name, L"X7 Receiver 8K");
+    x7_pair[0].kind = OCTANS_DEV_MOUSE; x7_pair[0].conn = OCTANS_CONN_DONGLE_24G;
+    x7_pair[0].battery_percent = 80; x7_pair[0].power_state = OCTANS_PWR_DISCHARGING;
+    octans_merge_apply(&m, &x7_pair[0], 1, 1000);
+    /* Plugging USB cable brings X7 Pro Max Gaming Mouse (wired) while receiver reports offline */
+    x7_pair[0].valid = 0; x7_pair[0].offline = 1; x7_pair[0].power_state = OCTANS_PWR_OFFLINE;
+    octans_reading_init(&x7_pair[1]);
+    x7_pair[1].valid = 1; x7_pair[1].vid = 0x36F9u; x7_pair[1].pid = 0xAA23u;
+    strcpy(x7_pair[1].stable_id, "36f9:aa23"); wcscpy(x7_pair[1].name, L"X7 Pro Max Gaming Mouse");
+    x7_pair[1].kind = OCTANS_DEV_MOUSE; x7_pair[1].conn = OCTANS_CONN_WIRED;
+    x7_pair[1].battery_percent = 85; x7_pair[1].power_state = OCTANS_PWR_CHARGING;
+    octans_merge_apply(&m, x7_pair, 2, 2000);
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&m, views, 8));
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, views[0].conn);
+    ASSERT_EQ_INT(85, views[0].battery_percent);
+    ASSERT_TRUE(wcscmp(views[0].name, L"X7 Pro Max Gaming Mouse") == 0);
+
+    /* 5. #51 PMO Aurora80 (36B0:3002/3004) + #45 VIA/ATK_HFD reject bogus 0% */
+    ASSERT_EQ_INT((int)VAR_KB_WOB_ZEN65, first_matching_variant(0x36B0u, 0x3002u, 0xFF60u, 0x0061u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_WOB_ZEN65, first_matching_variant(0x36B0u, 0x3004u, 0xFF60u, 0x0061u, 1));
+    const uint8_t via_zero[33] = {0x00, 0x08, 0x00, 0x07, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_keyboard(via_zero, sizeof(via_zero), VAR_KB_VIA_RAW, 0u, &r));
+    const uint8_t hfd_zero[33] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_keyboard(hfd_zero, sizeof(hfd_zero), VAR_KB_ATK_HFD, 0u, &r));
+    const uint8_t pmo_zero[12] = {0x00, 0xAA, 0x30, 0x00, 0x00, 0x18, 0, 0, 0x55, 0, 0, 0};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_wob_zen65(pmo_zero, sizeof(pmo_zero), &r));
+
+    /* 6. #47 Incott G23 Pro (093A:522C / 622C persistent 0x09 push) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x093Au; info.pid = 0x522Cu; info.interface_num = 3;
+    info.usage_page = 0xFF05u; info.usage = 0x0001u; info.input_len = 33u; info.output_len = 33u;
+    wcscpy(info.product, L"incott 8K wireless mouse");
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_SC900, first_matching_variant_info(&info));
+    info.pid = 0x622Cu;
+    ASSERT_EQ_INT((int)VAR_INDEP_AULA_SC900, first_matching_variant_info(&info));
+    const uint8_t inc_wl[33] = {0x09, 0x45, 0x24, 0x08, 0x00, 0x3F, 0x3F, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_aula_sc900(inc_wl, sizeof(inc_wl), &r));
+    ASSERT_EQ_INT(69, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    const uint8_t inc_wired[33] = {0x09, 0xE1, 0x20, 0x08, 0x00, 0x3F, 0x3F, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_aula_sc900(inc_wired, sizeof(inc_wired), &r));
+    ASSERT_EQ_INT(97, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    /* 7. #44 ThundeRobot ML903 NearLink (369B:0024 / 0023 A0 50 + passive A1 02 + OCTANS_CONN_NEARLINK) */
+    ASSERT_EQ_INT((int)VAR_INDEP_MACHENIKE_ITON, first_matching_variant(0x369Bu, 0x0024u, 0xFFA0u, 0x0002u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_MACHENIKE_ITON, first_matching_variant(0x369Bu, 0x0023u, 0xFFA0u, 0x0002u, -1));
+    const uint8_t ml903_nl[16] = {0xA1, 0x50, 0x01, 0x03, 0x0D, 0x02, 0x04, 0x25, 0x5E, 0x44, 0x03};
+    octans_reading_init(&r);
+    r.conn = OCTANS_CONN_NEARLINK;
+    ASSERT_EQ_INT(1, octans_proto_parse_machenike_iton(ml903_nl, sizeof(ml903_nl), &r));
+    ASSERT_EQ_INT(94, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+    ASSERT_EQ_INT(OCTANS_CONN_NEARLINK, r.conn);
+    const uint8_t ml903_chg[16] = {0xA1, 0x50, 0x02, 0x03, 0x0D, 0x02, 0x04, 0x25, 0xBC, 0x44, 0x03};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_machenike_iton(ml903_chg, sizeof(ml903_chg), &r));
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, r.conn);
+    const uint8_t ml903_off[16] = {0xA1, 0x50, 0x00, 0x03, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_machenike_iton(ml903_off, sizeof(ml903_off), &r));
+    ASSERT_EQ_INT(1, r.offline);
+    const uint8_t ml903_push[24] = {
+        0xA1, 0x02, 0x04, 0x01, 0x02, 0x03, 0x02, 0x11, 0x9B, 0x36, 0x24, 0x00,
+        0x02, 0x25, 0x5D, 0x02, 0x26, 0x01
+    };
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_machenike_iton(ml903_push, sizeof(ml903_push), &r));
+    ASSERT_EQ_INT(93, r.battery_percent);
+    /* Merge 369B:0024 (NearLink) + 369B:0023 (Wired) into single card */
+    octans_merge_init(&m);
+    octans_proto_reading_t ml_pair[2];
+    octans_reading_init(&ml_pair[0]);
+    ml_pair[0].valid = 1; ml_pair[0].vid = 0x369Bu; ml_pair[0].pid = 0x0024u;
+    strcpy(ml_pair[0].stable_id, "369b:0024"); wcscpy(ml_pair[0].name, L"ML903 NearLink");
+    ml_pair[0].kind = OCTANS_DEV_MOUSE; ml_pair[0].conn = OCTANS_CONN_NEARLINK; ml_pair[0].battery_percent = 94;
+    octans_reading_init(&ml_pair[1]);
+    ml_pair[1].valid = 1; ml_pair[1].vid = 0x369Bu; ml_pair[1].pid = 0x0023u;
+    strcpy(ml_pair[1].stable_id, "369b:0023"); wcscpy(ml_pair[1].name, L"ML903 NearLink");
+    ml_pair[1].kind = OCTANS_DEV_MOUSE; ml_pair[1].conn = OCTANS_CONN_WIRED;
+    ml_pair[1].battery_percent = 100; ml_pair[1].power_state = OCTANS_PWR_CHARGING;
+    octans_merge_apply(&m, ml_pair, 2, 5000);
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&m, views, 8));
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, views[0].conn);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4608,6 +4824,7 @@ int main(void) {
     test_v1225_issues_batch();
     test_v1226_aj199_eweadn_a5_and_audit();
     test_logitech_pro_x_superlight();
+    test_v1228_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
