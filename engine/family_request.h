@@ -164,6 +164,7 @@ int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_r
 int octans_proto_parse_bloody_8k(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_lenovo_voip(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_lenovo_m6x(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_sony_inzone(uint8_t seq, uint8_t out64[64]);
 int octans_proto_parse_sony_inzone_buds(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_sony_pulse3d(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_epos_h3pro(int is_wired, uint8_t out107[107]);

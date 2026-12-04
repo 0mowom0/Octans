@@ -137,7 +137,6 @@ static size_t select_candidates(const octans_hid_info_t *info,
         out[n++] = VAR_COMPX_A_OUTPUT;
         out[n++] = VAR_COMPX_B_FEATURE;
     } else if (up == 0xFF02u && out_l == 20u && in_l == 20u) {
-        out[n++] = VAR_KB_LEOBOG_20B;
         out[n++] = VAR_KB_MCHOSE_BY;
     } else if (up == 0xFF02u && out_l >= 64u && in_l >= 64u) {
         out[n++] = VAR_JIELI_TLV;
@@ -199,7 +198,7 @@ size_t octans_broad_scan_unknowns(const octans_hid_info_t *ifaces,
 
     for (size_t i = 0; i < iface_count && produced < max_readings; ++i) {
         const octans_hid_info_t *info = &ifaces[i];
-        if (group_hit[i] || info->vid == 0u || info->is_system_exclusive) continue;
+        if (group_hit[i] || info->vid == 0u || info->is_system_exclusive || info->is_bluetooth) continue;
         if (info->vid == OCTANS_LOGITECH_VID) continue;
         if (info->usage_page < 0xFF00u) continue;
 

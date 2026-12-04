@@ -2699,11 +2699,11 @@ static void test_tier2_70plus_brands(void) {
     /* 10. CROCIRIS X7 (36F9:AA20) & DARKRIM SHADOW (3654:6901 before Jieli) */
     ASSERT_EQ_INT((int)VAR_INDEP_CROCIRIS_X7, first_matching_variant(0x36F9u, 0xAA20u, 0xFF0Au, 0x0001u, 2));
     ASSERT_EQ_INT((int)VAR_INDEP_DARKRIM_SHADOW, first_matching_variant(0x3654u, 0x6901u, 0xFF02u, 0x0002u, 3));
-    const uint8_t cro_ok[9] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01, 0x01};
+    const uint8_t cro_ok[9] = {0x55, 0x12, 0x05, 0x00, 0x00, 97, 0x00, 0x01, 0x01};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_ok, sizeof(cro_ok), &r));
     ASSERT_EQ_INT(97, r.battery_percent);
-    const uint8_t cro_off[9] = {0x55, 0x12, 0x04, 0x00, 0x00, 97, 0x00, 0x01, 0x00};
+    const uint8_t cro_off[9] = {0x55, 0x12, 0x05, 0x00, 0x00, 97, 0x00, 0x01, 0x00};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(cro_off, sizeof(cro_off), &r));
     ASSERT_EQ_INT(1, r.offline);
@@ -3835,8 +3835,10 @@ static void test_v1222_issues_batch(void) {
     info.vid = 0x20F8u; info.pid = 0xA962u;
     ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
     info.vid = 0x0E6Au; info.pid = 0x0110u;
-    ASSERT_EQ_INT((int)VAR_INDEP_MCHOSE_V9, first_matching_variant_info(&info));
+    /* #26 real hardware probe proved 0E6A:0110 exposes 32B 000C:0001 audio only (no 55 65 battery channel) */
+    ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_MCHOSE_V9);
     /* Consumer control (output_len < 64) rejected */
+    info.vid = 0x20F8u; info.pid = 0xA962u;
     info.output_len = 4u;
     ASSERT_TRUE(first_matching_variant_info(&info) != (int)VAR_INDEP_MCHOSE_V9);
 
@@ -4669,13 +4671,13 @@ static void test_v1228_issues_batch(void) {
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
 
     /* 4. #52 CROCIRIS X7: d[4]==1 charging only, d[6]==1 full, d[7]==0 wired, d[8]==0 offline + dedup */
-    const uint8_t x7_24g_false_chg[10] = {0x00, 0x55, 0x12, 0x04, 0x00, 0x02, 85, 0x00, 0x01, 0x01};
+    const uint8_t x7_24g_false_chg[10] = {0x00, 0x55, 0x12, 0x05, 0x00, 0x02, 85, 0x00, 0x01, 0x01};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(x7_24g_false_chg, sizeof(x7_24g_false_chg), &r));
     ASSERT_EQ_INT(85, r.battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
 
-    const uint8_t x7_usb_full[10] = {0x00, 0x55, 0x12, 0x04, 0x00, 0x01, 100, 0x01, 0x00, 0x00};
+    const uint8_t x7_usb_full[10] = {0x00, 0x55, 0x12, 0x05, 0x00, 0x01, 100, 0x01, 0x00, 0x00};
     octans_reading_init(&r);
     ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(x7_usb_full, sizeof(x7_usb_full), &r));
     ASSERT_EQ_INT(100, r.battery_percent);
@@ -4780,6 +4782,116 @@ static void test_v1228_issues_batch(void) {
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
 }
 
+static void test_v1231_issues_batch(void) {
+    octans_proto_reading_t r;
+    octans_hid_info_t info;
+
+    /* 1. #58 ilovebee B87: never match Bluetooth 3554:FA07 or 20B keyboards with Compx 17B mouse rules */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x3554u; info.pid = 0xFA07u; info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    info.input_len = 20u; info.output_len = 20u; info.is_bluetooth = 1;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x3554u; info.pid = 0xFA09u; info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    info.input_len = 20u; info.output_len = 20u;
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant_info(&info));
+    /* Ensure 3554:FA09 (20B) never falls through to 17B Compx mouse wildcard */
+    int hits_compx = 0;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (g_protocols[i].variant == VAR_COMPX_A_OUTPUT && octans_proto_matches_iface(&g_protocols[i], &info)) {
+            hits_compx = 1;
+        }
+    }
+    ASSERT_EQ_INT(0, hits_compx);
+
+    /* 2. #52 CROCIRIS X7: reject non-zero status (0xFF fail) and short/malformed payload lengths */
+    const uint8_t x7_err[10] = {0x00, 0x55, 0x12, 0x05, 0xFF, 0x01, 48, 0x00, 0x01, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_crociris_x7(x7_err, sizeof(x7_err), &r));
+    const uint8_t x7_short[10] = {0x00, 0x55, 0x12, 0x00, 0x00, 0x01, 48, 0x00, 0x01, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_crociris_x7(x7_short, sizeof(x7_short), &r));
+    const uint8_t x7_ok[10] = {0x00, 0x55, 0x12, 0x05, 0x00, 0x00, 98, 0x00, 0x01, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_crociris_x7(x7_ok, sizeof(x7_ok), &r));
+    ASSERT_EQ_INT(98, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* 3. #45 ATK A87 Ultra (373B:1242 Wireless8K 20B) & A98 Ultra / V75X Ultra */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x373Bu; info.pid = 0x1242u; info.usage_page = 0xFF60u; info.usage = 0x0061u;
+    info.input_len = 20u; info.output_len = 20u;
+    ASSERT_EQ_INT((int)VAR_KB_BYTECH_W8K, first_matching_variant_info(&info));
+    /* Ensure 373B:1242 FF02 17B collection is not hijacked by ATK nRF52840 mouse rule */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x373Bu; info.pid = 0x1242u; info.usage_page = 0xFF02u; info.usage = 0x0002u;
+    info.input_len = 17u; info.output_len = 17u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+
+    /* 4. #41 CHERRY MX 8.3 TKL Wireless (046A:01DA / 01DB) & Evision wildcard */
+    ASSERT_EQ_INT((int)VAR_KB_CHERRY_EVISION, first_matching_variant(0x046Au, 0x01DAu, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_CHERRY_EVISION, first_matching_variant(0x046Au, 0x01DBu, 0xFF1Cu, 0x0092u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_CHERRY_EVISION, first_matching_variant(0x046Au, 0x01F1u, 0xFF1Cu, 0x0092u, 1));
+
+    /* 5. #59 Rapoo VT7 Pro V2 (24AE:14A7 / 46A7) & VT7 V2 series */
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x14A7u, 0xFF00u, 0x0002u, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x14A7u, 0xFF00u, 0x000Eu, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x46A7u, 0xFF00u, 0x000Eu, 1));
+    ASSERT_EQ_INT((int)VAR_RAPOO_MOUSE_R7, first_matching_variant(0x24AEu, 0x1B0Eu, 0xFF00u, 0x0002u, 1));
+
+    /* 6. #66 Sony INZONE Buds (054C:0EC2) & #67 Sony INZONE H9 II (054C:FFFF UP=FF04:0001) */
+    ASSERT_EQ_INT((int)VAR_INDEP_SONY_INZONE_BUDS, first_matching_variant(0x054Cu, 0x0EC2u, 0xFF04u, 0x0001u, 5));
+    ASSERT_EQ_INT((int)VAR_INDEP_SONY_INZONE_BUDS, first_matching_variant(0x054Cu, 0x0F00u, 0xFF04u, 0x0001u, 5));
+    uint8_t inz_req[64];
+    octans_proto_build_sony_inzone(1u, inz_req);
+    ASSERT_EQ_INT(0x02, inz_req[0]);
+    ASSERT_EQ_INT(0x0C, inz_req[1]);
+    ASSERT_EQ_INT(0xFC, inz_req[4]);
+    ASSERT_EQ_INT(0x96, inz_req[6]);
+    ASSERT_EQ_INT(0xC3, inz_req[7]);
+    ASSERT_EQ_INT(0x41, inz_req[8]);
+    ASSERT_EQ_INT(0x04, inz_req[9]);
+    ASSERT_EQ_INT(0xA0, inz_req[13]);
+
+    /* INZONE Buds 6-byte param: left=76, right=0xFF (docked), case=34 -> 76% */
+    uint8_t inz_buds[24] = {
+        0x02, 0x12, 0x04, 0xFF, 0x0F, 0x00, 0x96, 0xC3,
+        0x14, 0x04, 0x10, 0x01, 0x00, 0x00, 76, 0x00, 0xFF, 0xFF, 34, 0x00
+    };
+    uint8_t chk = 0;
+    for (size_t i = 5; i < 19; ++i) chk = (uint8_t)(chk + inz_buds[i]);
+    inz_buds[19] = chk;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_sony_inzone_buds(inz_buds, sizeof(inz_buds), &r));
+    ASSERT_EQ_INT(76, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* INZONE H9 II / H5 2-byte headset param: status=0x00, pct=85 -> 85% */
+    uint8_t inz_h9ii[20] = {
+        0x02, 0x0E, 0x04, 0xFF, 0x0B, 0x00, 0x96, 0xC3,
+        0x14, 0x04, 0x10, 0x02, 0x00, 0x00, 85, 0x00
+    };
+    chk = 0;
+    for (size_t i = 5; i < 15; ++i) chk = (uint8_t)(chk + inz_h9ii[i]);
+    inz_h9ii[15] = chk;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_sony_inzone_buds(inz_h9ii, sizeof(inz_h9ii), &r));
+    ASSERT_EQ_INT(85, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    /* Bad checksum rejected */
+    inz_h9ii[15] ^= 1u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_sony_inzone_buds(inz_h9ii, sizeof(inz_h9ii), &r));
+
+    /* 7. #26 iKF 0E6A:0110 (32B consumer audio) must no longer match MCHOSE V9 64B */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x0E6Au; info.pid = 0x0110u; info.usage_page = 0x000Cu; info.usage = 0x0001u;
+    info.input_len = 32u; info.output_len = 32u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4825,6 +4937,7 @@ int main(void) {
     test_v1226_aj199_eweadn_a5_and_audit();
     test_logitech_pro_x_superlight();
     test_v1228_issues_batch();
+    test_v1231_issues_batch();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);

@@ -2709,8 +2709,81 @@ int octans_proto_parse_lenovo_m6x(const uint8_t *buf, size_t len, octans_proto_r
     return 0;
 }
 
+void octans_proto_build_sony_inzone(uint8_t seq, uint8_t out64[64]) {
+    /* Official Sony INZONE Hub (INZONEHub.dll) HCI-over-HID GET Battery (EventId 0x04) on UP=0xFF04:0x0001:
+     * [0]=0x02(rid), [1]=0x0C(len), [2]=0x01(HCI cmd), [3..4]=0x00FC(opcode 0xFC00), [5]=0x08(dlen),
+     * [6..7]=0x96 0xC3(Sony key), [8]=0x41(PC->Receiver), [9]=0x04(Battery), [10]=0x01(GET),
+     * [11..12]=seq LE, [13]=sum(bytes 6..12)&0xFF = (0x9B + 0x04 + seq) & 0xFF. */
+    if (!out64) return;
+    memset(out64, 0, 64u);
+    out64[0]  = 0x02u;
+    out64[1]  = 0x0Cu;
+    out64[2]  = 0x01u;
+    out64[3]  = 0x00u;
+    out64[4]  = 0xFCu;
+    out64[5]  = 0x08u;
+    out64[6]  = 0x96u;
+    out64[7]  = 0xC3u;
+    out64[8]  = 0x41u;
+    out64[9]  = 0x04u;
+    out64[10] = 0x01u;
+    out64[11] = seq;
+    out64[12] = 0x00u;
+    out64[13] = (uint8_t)(0x9Bu + 0x04u + seq);
+}
+
 int octans_proto_parse_sony_inzone_buds(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
-    if (!buf || !out || len < 20u || buf[0] != 0x02u || buf[1] != 0x12u || buf[2] != 0x04u) return 0;
+    if (!buf || !out || len < 16u || buf[0] != 0x02u || buf[2] != 0x04u) return 0;
+
+    /* Official INZONE Hub HCI Event (RET=0x10 / NTFY=0x20) for EventId=0x04 (Battery):
+     * Earbuds (INZONE Buds 054C:0EC2): 6-byte param [st_L, pct_L, st_R, pct_R, st_Case, pct_Case]
+     * Headsets (INZONE H9 II / H5 / H6 Air): 2-byte param [status, percent]. */
+    if (buf[3] == 0xFFu && buf[6] == 0x96u && buf[7] == 0xC3u &&
+        buf[8] == 0x14u && buf[9] == 0x04u &&
+        (buf[10] == 0x10u || buf[10] == 0x20u)) {
+        if (buf[4] < 11u) return 0;
+        size_t param_len = (size_t)(buf[4] - 9u);
+        size_t chk_idx = 13u + param_len;
+        if (chk_idx >= len) return 0;
+        uint8_t sum = 0u;
+        for (size_t i = 5u; i < chk_idx; ++i) sum = (uint8_t)(sum + buf[i]);
+        if (sum != buf[chk_idx]) return 0;
+
+        if (param_len >= 6u) {
+            uint8_t left = buf[14];
+            uint8_t right = buf[16];
+            int l_ok = (left <= 100u);
+            int r_ok = (right <= 100u);
+            if (!l_ok && !r_ok) {
+                if (left == 0xFFu && right == 0xFFu) {
+                    out->offline = 1;
+                    out->power_state = OCTANS_PWR_OFFLINE;
+                    return 1;
+                }
+                return 0;
+            }
+            uint8_t pct = (l_ok && r_ok) ? (left < right ? left : right)
+                        : (l_ok ? left : right);
+            out->battery_percent = (int8_t)pct;
+            out->power_state = OCTANS_PWR_DISCHARGING;
+            out->valid = 1;
+            return 1;
+        }
+        uint8_t pct = buf[14];
+        if (pct == 0xFFu) {
+            out->offline = 1;
+            out->power_state = OCTANS_PWR_OFFLINE;
+            return 1;
+        }
+        if (pct > 100u) return 0;
+        out->battery_percent = (int8_t)pct;
+        out->power_state = OCTANS_PWR_DISCHARGING;
+        out->valid = 1;
+        return 1;
+    }
+
+    /* Legacy passive HeadsetControl-style 20B frame fallback */
+    if (len < 20u || buf[1] != 0x12u) return 0;
     uint8_t right = buf[14];
     uint8_t left = buf[16];
     if (buf[19] != (uint8_t)(right + left + 117u)) return 0;
@@ -3631,8 +3704,10 @@ int octans_proto_parse_crociris_x7(const uint8_t *buf, size_t len, octans_proto_
     const uint8_t *d = (buf[0] == 0x00u && len >= 10u && buf[1] == 0x55u && buf[2] == 0x12u) ? (buf + 1) : buf;
     size_t n = (d == buf) ? len : (len - 1u);
     if (n < 9u || d[0] != 0x55u || d[1] != 0x12u) return 0;
+    /* Official X-HUB dsMouseHid decode()/xe(): d[2]=payloadLen (>=5, <=n-4), d[3]=result (0=OK, 0xFF=fail). */
+    if (d[2] < 5u || (size_t)d[2] > n - 4u || d[3] != 0x00u) return 0;
     uint8_t mode = (uint8_t)(d[7] & 0x0Fu);
-    /* Official driver Gv parser: mode 0 = USB wired, mode 1 = 2.4G (online iff d[8] == 1). */
+    /* Official driver Se parser: mode 0 = USB wired, mode 1 = 2.4G (online iff d[8] == 1). */
     if (mode == 0u) {
         out->conn = OCTANS_CONN_WIRED;
     } else if (mode == 1u) {
@@ -4378,7 +4453,19 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
         return 0;
     }
-    if (e->variant == VAR_COMPX_A_OUTPUT && info->output_len == 0u && info->feature_len == 17u) {
+    if (e->variant == VAR_KB_MCHOSE_BY && info->is_bluetooth) {
+        return 0;
+    }
+    if (e->variant == VAR_COMPX_A_OUTPUT) {
+        if (info->is_bluetooth) return 0;
+        if (info->output_len == 0u && info->feature_len == 17u) return 0;
+        if (pid == 0xFFFFu && info->output_len != 0u && info->output_len != 17u) return 0;
+    }
+    if (e->variant == VAR_ATK_52840_17B && info->vid == 0x373Bu &&
+        (info->pid == 0x1241u || info->pid == 0x1242u ||
+         info->pid == 0x1243u || info->pid == 0x1244u ||
+         info->pid == 0x1247u || info->pid == 0x124Bu ||
+         info->pid == 0x1254u || info->pid == 0x1255u)) {
         return 0;
     }
     if (e->variant == VAR_COMPX_B_FEATURE && up == 0u &&
@@ -5646,7 +5733,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 int n = octans_hid_get_feature(&dev, 0x00u, resp, flen);
                 if (n >= 4 && octans_proto_parse_keyboard(resp, (size_t)n, var, 0u, out)) { ok = 1; }
             }
-        } else if (e->variant == VAR_KB_MCHOSE_BY &&
+        } else if (e->variant == VAR_KB_MCHOSE_BY && !info->is_bluetooth &&
                    (is_mchose_by_exact_pid(info->vid, info->pid) ||
                     is_mchose_by_kb_name(info->product) ||
                     ((info->vid == 0x3837u || info->vid == 0x41E4u) &&
@@ -5656,15 +5743,28 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             if (dev.feature_len >= 519u && dev.feature_len <= 520u) {
                 uint8_t by_req[520];
                 uint8_t by_resp[600];
-                static const uint8_t rids[2] = {0x09u, 0x06u};
-                for (int ri = 0; ri < 2 && !ok; ++ri) {
+                uint8_t frids[8];
+                size_t fcnt = octans_hid_collect_feature_rids(&dev, frids, 8u);
+                static const uint8_t cand_rids[2] = {0x09u, 0x06u};
+                uint8_t try_rids[2];
+                size_t try_cnt = 0;
+                for (size_t ci = 0; ci < 2u; ++ci) {
+                    for (size_t fi = 0; fi < fcnt; ++fi) {
+                        if (frids[fi] == cand_rids[ci]) {
+                            try_rids[try_cnt++] = cand_rids[ci];
+                            break;
+                        }
+                    }
+                }
+                if (try_cnt == 0u) { try_rids[0] = 0x09u; try_rids[1] = 0x06u; try_cnt = 2u; }
+                for (size_t ri = 0; ri < try_cnt && !ok; ++ri) {
                     size_t flen = (dev.feature_len <= sizeof(by_req)) ? dev.feature_len : 520u;
                     memset(by_req, 0, flen);
-                    by_req[0] = rids[ri];
+                    by_req[0] = try_rids[ri];
                     by_req[1] = 0x87u; by_req[4] = 0x01u; by_req[6] = 0x02u;
                     if (octans_hid_set_feature(&dev, by_req, flen) == 0) {
                         Sleep(60);
-                        int n = octans_hid_get_feature(&dev, rids[ri], by_resp, flen);
+                        int n = octans_hid_get_feature(&dev, try_rids[ri], by_resp, flen);
                         if (n >= 9 && octans_proto_parse_mchose_by(by_resp, (size_t)n, 1, out)) {
                             out->conn = OCTANS_CONN_WIRED;
                             ok = 1;
@@ -5672,14 +5772,16 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
             } else if (dev.output_len >= 20u && dev.output_len <= 32u && dev.can_read) {
-                /* Try standard BY/Bytech916/CDev3632 (13 4A 01 ... 5E), khub916 (13 4A 01 ... [8]=5E),
-                 * and LEOBOG (13 CA ... DD) fallback only on non-258A receivers (bit 7 is write/err on 258A). */
+                /* Try standard BY/Bytech916/CDev3632 (13 4A 01 ... 5E) and khub916 (13 4A 01 ... [8]=5E).
+                 * Only send LEOBOG (13 CA ... DD) when product explicitly identifies LEOBOG: on Bytech 916/8815
+                 * receivers (e.g. 3554:FA09 ilovebee B87 / RK), bit 7 (0xCA) is a write/error command that blinks
+                 * LEDs and drops the 2.4G link. */
                 uint8_t by_cmds[3][20];
                 octans_proto_build_mchose_by_wireless(by_cmds[0]);
                 memset(by_cmds[1], 0, 20u);
                 by_cmds[1][0] = 0x13u; by_cmds[1][1] = 0x4Au; by_cmds[1][2] = 0x01u; by_cmds[1][8] = 0x5Eu;
                 octans_proto_build_leobog_20b(by_cmds[2]);
-                int ncmds = (info->vid == 0x258Au) ? 2 : 3;
+                int ncmds = wstr_contains_ascii_nocase(info->product, "LEOBOG") ? 3 : 2;
                 for (int ci = 0; ci < ncmds && !ok; ++ci) {
                     if (hid_write_intr_or_out(&dev, by_cmds[ci], 20u) == 0) {
                         for (int a = 0; a < 5; ++a) {
@@ -6059,7 +6161,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             memset(req, 0, olen);
             octans_dec_bytes(req + off, enc_aa, sizeof(enc_aa), 114u);
             req[off + 2u] = (olen >= 64u) ? 0x30u : 0x18u;
-            if (olen >= 64u) req[off + 6u] = 0x01u;
+            req[off + 6u] = 0x01u; /* isLastPacket=1 per official AULA HUB um()/Xn(), prevents leaving 33B session open */
             ok = hid_query_out_ctx(&dev, req, olen, 4, 180u, 27, wrap_parse_family, (void *)e, out);
             if (!ok && olen >= 64u) {
                 /* Aula Hub 2.9.3 (0x38A6 wired / 64B dongle) requests 56B (0x38) GET_DEVICE_INFO */
@@ -6600,7 +6702,20 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t off = (olen >= 65u) ? 1u : 0u;
             memset(req, 0, olen);
             req[off] = 0xAAu; req[off + 1u] = 0x12u;
-            ok = hid_query_out_parse(&dev, req, olen, 6, 160u, 8, octans_proto_parse_crociris_x7, out);
+            for (int att = 0; att < 2 && !ok; ++att) {
+                if (att > 0) octans_hid_drain(&dev, 32);
+                ok = hid_query_out_parse(&dev, req, olen, 6, 160u, 9, octans_proto_parse_crociris_x7, out);
+            }
+        } else if (e->variant == VAR_INDEP_SONY_INZONE_BUDS && dev.output_len >= 64u && dev.input_len >= 64u && dev.can_read) {
+            static uint8_t s_inzone_seq = 0u;
+            size_t olen = (dev.output_len <= sizeof(req)) ? dev.output_len : 64u;
+            for (int att = 0; att < 2 && !ok; ++att) {
+                uint8_t seq = (uint8_t)(++s_inzone_seq);
+                if (seq == 0u) seq = ++s_inzone_seq;
+                memset(req, 0, olen);
+                octans_proto_build_sony_inzone(seq, req);
+                ok = hid_query_out_parse(&dev, req, olen, 6, 180u, 16, octans_proto_parse_sony_inzone_buds, out);
+            }
         } else if (e->variant == VAR_INDEP_DARKRIM_SHADOW && dev.output_len >= 64u && dev.can_read) {
             static const uint8_t dr_cmd[13] = {
                 0xFE, 0x03, 0x10, 0x00, 0x01, 0x00, 0x01, 0x02, 0x00, 0x01, 0x00, 0x9B, 0x15
