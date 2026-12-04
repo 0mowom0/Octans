@@ -22,6 +22,15 @@ typedef struct octans_broad_cache {
 /** Clear negative-probe cache (e.g. on USB hotplug or rule reload). */
 void octans_broad_cache_clear(octans_broad_cache_t *c);
 
+/**
+ * Return non-zero if any interface in `group_key` represents system/motherboard lighting hardware
+ * (e.g. HID LampArray Usage Page 0x0059, or known motherboard RGB controllers) that broad scan
+ * must never send vendor-specific probe frames to.
+ */
+int octans_broad_group_has_lighting(const octans_hid_info_t *ifaces,
+                                    size_t iface_count,
+                                    const char *group_key);
+
 /** Map octans_device_kind_t to lowercase INI keyword ("mouse", "keyboard", "headset", etc.). */
 const char *octans_kind_to_ini_str(octans_device_kind_t k);
 

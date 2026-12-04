@@ -124,6 +124,49 @@ void octans_broad_format_rule_ini(const octans_hid_info_t *info,
     out[out_cap - 1] = L'\0';
 }
 
+static int broad_wstr_has_ci(const wchar_t *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return 0;
+    size_t nlen = strlen(needle);
+    for (size_t i = 0; hay[i]; ++i) {
+        size_t j = 0;
+        for (; j < nlen && hay[i + j]; ++j) {
+            wchar_t a = hay[i + j];
+            if (a >= L'A' && a <= L'Z') a = (wchar_t)(a - L'A' + L'a');
+            char b = needle[j];
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != (wchar_t)(unsigned char)b) break;
+        }
+        if (j == nlen) return 1;
+    }
+    return 0;
+}
+
+/* Skip system/motherboard lighting controllers during broad unknown-HID probing:
+ * 1) Any physical device group exposing HID LampArray (Usage Page 0x0059).
+ * 2) Known motherboard/system RGB LED controllers (e.g. Colorful MBoard 2F4C:xxxx,
+ *    ASUS AURA LED, MSI Mystic Light, generic RGB/LED controllers) that may not expose 0x0059.
+ * This only excludes unknown broad-scan probing; known protocol-table devices, user rules,
+ * and standard HID Battery reads are unaffected. */
+int octans_broad_group_has_lighting(const octans_hid_info_t *ifaces,
+                                    size_t iface_count,
+                                    const char *group_key) {
+    if (!ifaces || iface_count == 0u || !group_key || !group_key[0]) return 0;
+    for (size_t k = 0; k < iface_count; ++k) {
+        if (strcmp(ifaces[k].group_key, group_key) != 0) continue;
+        if (ifaces[k].usage_page == 0x0059u) return 1;
+        if (ifaces[k].vid == 0x2F4Cu) return 1; /* Colorful motherboard RGB controller */
+        if (broad_wstr_has_ci(ifaces[k].product, "mboard") ||
+            broad_wstr_has_ci(ifaces[k].product, "aura led") ||
+            broad_wstr_has_ci(ifaces[k].product, "rgb controller") ||
+            broad_wstr_has_ci(ifaces[k].product, "led controller") ||
+            broad_wstr_has_ci(ifaces[k].product, "mystic light") ||
+            broad_wstr_has_ci(ifaces[k].product, "motherboard")) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static size_t select_candidates(const octans_hid_info_t *info,
                                 octans_proto_variant_t out[6]) {
     size_t n = 0;
@@ -201,6 +244,7 @@ size_t octans_broad_scan_unknowns(const octans_hid_info_t *ifaces,
         if (group_hit[i] || info->vid == 0u || info->is_system_exclusive || info->is_bluetooth) continue;
         if (info->vid == OCTANS_LOGITECH_VID) continue;
         if (info->usage_page < 0xFF00u) continue;
+        if (octans_broad_group_has_lighting(ifaces, iface_count, info->group_key)) continue;
 
         uint64_t gh = hash_group_key(info->group_key);
         if (cache_contains(cache, gh)) continue;

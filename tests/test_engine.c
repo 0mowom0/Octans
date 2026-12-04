@@ -12,6 +12,7 @@
 #include "../engine/hidpp.h"
 #include "../engine/merge.h"
 #include "../engine/user_rules.h"
+#include "../engine/broad_scan.h"
 
 static int g_tests_run = 0;
 static int g_tests_failed = 0;
@@ -4892,6 +4893,54 @@ static void test_v1231_issues_batch(void) {
     ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
 }
 
+/* PR #68: broad scan must never probe system/motherboard lighting hardware
+ * (HID LampArray Usage Page 0x0059 or known motherboard RGB controllers). */
+static void test_broad_group_lighting(void) {
+    octans_hid_info_t same[2];
+    octans_hid_info_t diff[2];
+    octans_hid_info_t mb[2];
+    memset(same, 0, sizeof(same));
+    memset(diff, 0, sizeof(diff));
+    memset(mb, 0, sizeof(mb));
+
+    /* Case 1: same group_key, one interface exposes 0x0059 -> whole group excluded. */
+    strcpy(same[0].group_key, "vid_2f4c&pid_1020&abc");
+    same[0].usage_page = 0x0059u;
+    same[0].usage = 0x0001u;
+    strcpy(same[1].group_key, "vid_2f4c&pid_1020&abc");
+    same[1].usage_page = 0xFF01u;
+    same[1].usage = 0x0001u;
+    ASSERT_EQ_INT(1, octans_broad_group_has_lighting(same, 2, same[1].group_key));
+
+    /* Case 2: 0x0059 lives in another group_key -> other peripheral group is NOT excluded. */
+    strcpy(diff[0].group_key, "vid_2f4c&pid_1020&abc");
+    diff[0].usage_page = 0x0059u;
+    strcpy(diff[1].group_key, "vid_1234&pid_5678&xyz");
+    diff[1].usage_page = 0xFF01u;
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(diff, 2, diff[1].group_key));
+    ASSERT_EQ_INT(1, octans_broad_group_has_lighting(diff, 2, diff[0].group_key));
+
+    /* Case 3: group without any LampArray or lighting controller -> not excluded. */
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(same, 1, "vid_1234&pid_5678&xyz"));
+
+    /* Case 4: Colorful MBoard (2F4C:1020) and AURA LED excluded even without 0x0059. */
+    strcpy(mb[0].group_key, "vid_2f4c&pid_1020&nolamp");
+    mb[0].vid = 0x2F4Cu; mb[0].pid = 0x1020u; mb[0].usage_page = 0xFF01u;
+    wcscpy(mb[0].product, L"MBoard");
+    ASSERT_EQ_INT(1, octans_broad_group_has_lighting(mb, 1, mb[0].group_key));
+
+    strcpy(mb[1].group_key, "vid_0b05&pid_19af&aura");
+    mb[1].vid = 0x0B05u; mb[1].pid = 0x19AFu; mb[1].usage_page = 0xFF72u;
+    wcscpy(mb[1].product, L"AURA LED Controller");
+    ASSERT_EQ_INT(1, octans_broad_group_has_lighting(mb, 2, mb[1].group_key));
+
+    /* Case 5 (boundary): empty / NULL / zero count -> no exclusion. */
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(diff, 2, ""));
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(diff, 2, NULL));
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(NULL, 0, "vid_2f4c&pid_1020&abc"));
+    ASSERT_EQ_INT(0, octans_broad_group_has_lighting(same, 0, same[1].group_key));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4938,6 +4987,7 @@ int main(void) {
     test_logitech_pro_x_superlight();
     test_v1228_issues_batch();
     test_v1231_issues_batch();
+    test_broad_group_lighting();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
