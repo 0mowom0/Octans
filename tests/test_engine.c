@@ -4941,6 +4941,91 @@ static void test_broad_group_lighting(void) {
     ASSERT_EQ_INT(0, octans_broad_group_has_lighting(same, 0, same[1].group_key));
 }
 
+/* PR #69: devices without a battery channel must never be claimed by neighbouring wildcards,
+ * plus live LEOBOG Hi8 SE 2.4G capture and Xiaomi Wireless Mouse 4 Pro (2717:5110/5111). */
+static void test_v1230_no_channel_and_leobog_live(void) {
+    octans_proto_reading_t r;
+
+    ASSERT_EQ_INT(-1, first_matching_variant(0x2B89u, 0x0043u, 0xFFB5u, 0x0001u, 1));
+    ASSERT_EQ_INT(-1, first_matching_variant(0x2B89u, 0x0043u, 0x0001u, 0x0006u, 0));
+    ASSERT_EQ_INT(-1, first_matching_variant(0x045Eu, 0x028Eu, 0x0001u, 0x0005u, -1));
+
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant(0x258Au, 0x010Cu, 0xFF00u, 0x0001u, 1));
+    ASSERT_EQ_INT((int)VAR_KB_MCHOSE_BY, first_matching_variant(0x3554u, 0xFA09u, 0xFF02u, 0x0002u, 1));
+
+    uint8_t live[20] = {0x13, 0x4A, 0x01, 0x00, 0x02, 0x64, 0x11,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xD5};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(live, sizeof(live), 0, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    live[6] = 0x01u;
+    live[19] = 0xD5u - 0x10u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(live, sizeof(live), 0, &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+}
+
+static int match_with_feature_len(uint16_t vid, uint16_t pid, uint16_t up, uint16_t u, uint16_t feat) {
+    octans_hid_info_t info;
+    memset(&info, 0, sizeof(info));
+    info.vid = vid;
+    info.pid = pid;
+    info.usage_page = up;
+    info.usage = u;
+    info.feature_len = feat;
+    info.interface_num = -1;
+    for (size_t i = 0; i < g_protocols_count; ++i) {
+        if (octans_proto_matches_iface(&g_protocols[i], &info)) return (int)g_protocols[i].variant;
+    }
+    return -1;
+}
+
+static void test_v1230_xiaomi_m002(void) {
+    octans_proto_reading_t r;
+    uint8_t frame[64];
+
+    ASSERT_EQ_INT((int)VAR_INDEP_XIAOMI_M002, match_with_feature_len(0x2717u, 0x5110u, 0xFFEFu, 0x0000u, 64u));
+    ASSERT_EQ_INT((int)VAR_INDEP_XIAOMI_M002, match_with_feature_len(0x2717u, 0x5111u, 0xFFEFu, 0x0000u, 63u));
+    ASSERT_EQ_INT(-1, match_with_feature_len(0x2717u, 0x5110u, 0xFFEFu, 0x0000u, 0u));
+    ASSERT_EQ_INT(-1, match_with_feature_len(0x2717u, 0x5110u, 0x0001u, 0x0002u, 64u));
+
+    octans_proto_build_xiaomi(0u, frame);
+    ASSERT_EQ_INT(0x05, frame[0]);
+    ASSERT_EQ_INT(0x00, frame[1]);
+    ASSERT_EQ_INT(0x16, frame[2]);
+    ASSERT_EQ_INT(0, frame[63]);
+    octans_proto_build_xiaomi(1u, frame);
+    ASSERT_EQ_INT(0x01, frame[1]);
+
+    const uint8_t charging[8] = {0x00, 0x00, 0x16, 0x00, 0x01, 0x57, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_xiaomi(charging, sizeof(charging), &r));
+    ASSERT_EQ_INT(87, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+
+    const uint8_t with_rid[8] = {0x05, 0x00, 0x00, 0x16, 0x00, 0x00, 0x57, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_xiaomi(with_rid, sizeof(with_rid), &r));
+    ASSERT_EQ_INT(87, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_DISCHARGING, r.power_state);
+
+    const uint8_t full[8] = {0x00, 0x00, 0x16, 0x00, 0x01, 0x64, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_xiaomi(full, sizeof(full), &r));
+    ASSERT_EQ_INT(100, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_FULL, r.power_state);
+
+    const uint8_t bad[8] = {0x00, 0x00, 0x16, 0x00, 0x01, 0x65, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_xiaomi(bad, sizeof(bad), &r));
+    const uint8_t nomark[8] = {0x00, 0x00, 0x00, 0x00, 0x01, 0x57, 0x00, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_xiaomi(nomark, sizeof(nomark), &r));
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -4988,6 +5073,8 @@ int main(void) {
     test_v1228_issues_batch();
     test_v1231_issues_batch();
     test_broad_group_lighting();
+    test_v1230_no_channel_and_leobog_live();
+    test_v1230_xiaomi_m002();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
