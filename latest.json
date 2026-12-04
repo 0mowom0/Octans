@@ -1,9 +1,9 @@
 {
-  "version": "1.2.31",
-  "notes": "v1.2.31：合入社区 PR #63 支持七彩虹青羽 98 Pro；新增适配 ATK A87 Ultra / A98 Ultra / V75X Ultra、CHERRY MX 8.3 TKL Wireless、雷柏 VT7 Pro V2 / VT7S Pro V2 / VT7 V2 / VT7 Air MAX V2 / VT7S MAX V2 与索尼 INZONE Buds / INZONE H9 II·H5·H6 Air；修复 ilovebee B87 刷新闪灯/断连与有线识别、狼蛛 AULA F87 Pro V2 单包查询标志位，以及西伯利亚 CROCIRIS X7 异常帧误报问题。",
-  "sha256": "B17AF0006E99CAF95E3E4146B699C3F1E018039447E7D533CE9D2C64B5A4F2AF",
-  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.31/Octans-Setup-v1.2.31.exe",
-  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.31/Octans-Setup-v1.2.31.exe",
+  "version": "1.2.32",
+  "notes": "v1.2.32：合入社区 PR #68 主板/系统灯光防误探保护（跳过 HID LampArray 0x0059 与主板 RGB 控制器）与 PR #69 新增小米无线鼠标 4 Pro；新增适配腹灵 FL980 V2 Pro / FL980 V2 / CMK98 / FL750；修复 VGN 蜻蜓 F1 V2 SE 等无线鼠标 2.4G 在线并插线充电时出现双卡片问题（合并单卡并优先显示 2.4G）；修复 RK R98 有线连接偶发搜不到与异常电量问题。",
+  "sha256": "97A74D16D7E11CA352EAAFB18530887DA028B624561E201168FFFE136CB997A3",
+  "download_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases/download/v1.2.32/Octans-Setup-v1.2.32.exe",
+  "download_global": "https://github.com/s0ng1v/Octans/releases/download/v1.2.32/Octans-Setup-v1.2.32.exe",
   "page_cn": "https://atomgit.com/gcw_dkdsv0bD/Octans/releases",
   "page_global": "https://github.com/s0ng1v/Octans/releases/latest"
 }

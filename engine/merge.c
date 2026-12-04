@@ -118,6 +118,14 @@ static size_t extract_core_model_tokens(const wchar_t *name,
         }
         if (!name[i]) break;
         size_t len = 0;
+        /* Keep "2.4G" / "2.4g" together as a single "24g" noise token instead of splitting on '.'. */
+        if (name[i] == L'2' && name[i + 1] == L'.' && name[i + 2] == L'4' &&
+            (name[i + 3] == L'g' || name[i + 3] == L'G')) {
+            strcpy(raw[tok_n], "24g");
+            ++tok_n;
+            i += 4;
+            continue;
+        }
         while (name[i] && ((name[i] >= L'a' && name[i] <= L'z') ||
                            (name[i] >= L'A' && name[i] <= L'Z') ||
                            (name[i] >= L'0' && name[i] <= L'9'))) {
@@ -137,7 +145,7 @@ static size_t extract_core_model_tokens(const wchar_t *name,
         "logitech", "logi", "razer", "corsair", "steelseries", "hyperx",
         "asus", "rog", "rapoo", "keychron", "mchose", "atk", "aula",
         "ajazz", "dareu", "iqunix", "durgod", "edifier", "hecate", "huazai",
-        "crociris", "incott", "thunderobot", "machenike"
+        "crociris", "incott", "thunderobot", "machenike", "vgn", "vxe", "fl", "flesports"
     };
     while (start < end) {
         int matched = 0;
@@ -417,8 +425,10 @@ void octans_merge_apply(octans_merge_state_t *m,
 
     int updated_this_tick[OCTANS_MAX_DEVICES];
     int best_prio_this_tick[OCTANS_MAX_DEVICES];
+    octans_conn_kind_t live_wireless_conn[OCTANS_MAX_DEVICES];
     memset(updated_this_tick, 0, sizeof(updated_this_tick));
     memset(best_prio_this_tick, 0, sizeof(best_prio_this_tick));
+    for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) live_wireless_conn[i] = OCTANS_CONN_UNKNOWN;
 
     for (size_t i = 0; i < count; ++i) {
         const octans_proto_reading_t *r = &readings[i];
@@ -450,6 +460,10 @@ void octans_merge_apply(octans_merge_state_t *m,
 
         octans_device_slot_t *s = &m->slots[idx];
         s->last_seen_ms = now_ms;
+
+        if (r->valid && (r->conn == OCTANS_CONN_DONGLE_24G || r->conn == OCTANS_CONN_NEARLINK)) {
+            live_wireless_conn[idx] = r->conn;
+        }
 
         int prio = reading_priority(r);
         if (updated_this_tick[idx] && prio < best_prio_this_tick[idx]) {
@@ -519,6 +533,16 @@ void octans_merge_apply(octans_merge_state_t *m,
                     s->view.is_low_battery = 0;
                 }
             }
+        }
+    }
+
+    /* When a peripheral keeps its 2.4G/NearLink receiver connected while plugged into PC USB
+     * for charging, keep one unified card showing 2.4G/NearLink (preserving charging state). */
+    for (size_t i = 0; i < OCTANS_MAX_DEVICES; ++i) {
+        if (m->slots[i].in_use && updated_this_tick[i] &&
+            m->slots[i].view.conn == OCTANS_CONN_WIRED &&
+            live_wireless_conn[i] != OCTANS_CONN_UNKNOWN) {
+            m->slots[i].view.conn = live_wireless_conn[i];
         }
     }
 

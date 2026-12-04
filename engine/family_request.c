@@ -1870,9 +1870,10 @@ int octans_proto_parse_mchose_by(const uint8_t *buf, size_t len, int is_wired, o
     if (is_wired) {
         size_t base = ((buf[0] == 0x06u || buf[0] == 0x09u) && len >= 10u) ? 1u : 0u;
         if (base + 9u > len) return 0;
-        if (buf[base] != 0x87u) return 0;
+        if (buf[base] != 0x87u || buf[base + 1u] != 0x00u || buf[base + 2u] != 0x00u) return 0;
         lvl = buf[base + 7u];
         flags = buf[base + 8u];
+        if ((flags & 0xECu) != 0u) return 0;
     } else {
         size_t base = (buf[0] == 0x13u && len >= 7u) ? 1u : 0u;
         if (base + 6u > len) return 0;
@@ -4492,7 +4493,15 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
         return 0;
     }
-    if (e->variant == VAR_KB_MCHOSE_BY && info->is_bluetooth) {
+    if (e->variant == VAR_KB_MCHOSE_BY) {
+        if (info->is_bluetooth) return 0;
+        /* RK R98 Single Color Wired (258A:015D) is wired-only CDevRKKB with no battery. */
+        if (info->vid == 0x258Au && info->pid == 0x015Du) return 0;
+    }
+    /* FL-ESPORTS RongYuan keyboards (FL980 V2 Pro / FL980 V2 / CMK98 / FL750) share 05AC:024F
+     * UP=0001:0006 MI=00 with standard boot keyboards, but uniquely expose a 65B Feature report. */
+    if (e->variant == VAR_KB_RONGYUAN_F7 && info->vid == 0x05ACu && info->pid == 0x024Fu &&
+        (info->is_bluetooth || info->feature_len < 64u)) {
         return 0;
     }
     if (e->variant == VAR_COMPX_A_OUTPUT) {
@@ -4624,6 +4633,7 @@ static void init_reading_from_entry(const proto_entry_t *e,
                  info->vid, info->group_key, (e->variant == VAR_ROG_OMNI_KB) ? "kb" : "ms");
     } else {
         if (info->product[0] &&
+            !(e->flags & PROTO_F_FORCE_NAME) &&
             e->variant != VAR_INDEP_CHAOS_M2 &&
             !(e->variant == VAR_INDEP_AULA_SC900 && e->interface_num == 3) &&
             e->variant != VAR_INDEP_RAWM_JSON &&
@@ -5796,17 +5806,30 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     }
                 }
                 if (try_cnt == 0u) { try_rids[0] = 0x09u; try_rids[1] = 0x06u; try_cnt = 2u; }
+                /* Match official RK V4.6 CDevG5KB::ReadPower timing & 3x SetFeature retry loop. */
                 for (size_t ri = 0; ri < try_cnt && !ok; ++ri) {
                     size_t flen = (dev.feature_len <= sizeof(by_req)) ? dev.feature_len : 520u;
                     memset(by_req, 0, flen);
                     by_req[0] = try_rids[ri];
                     by_req[1] = 0x87u; by_req[4] = 0x01u; by_req[6] = 0x02u;
-                    if (octans_hid_set_feature(&dev, by_req, flen) == 0) {
-                        Sleep(60);
-                        int n = octans_hid_get_feature(&dev, try_rids[ri], by_resp, flen);
-                        if (n >= 9 && octans_proto_parse_mchose_by(by_resp, (size_t)n, 1, out)) {
-                            out->conn = OCTANS_CONN_WIRED;
-                            ok = 1;
+                    Sleep(25);
+                    int sent = 0;
+                    for (int sa = 0; sa < 3; ++sa) {
+                        if (octans_hid_set_feature(&dev, by_req, flen) == 0) {
+                            sent = 1;
+                            break;
+                        }
+                        if (sa < 2) Sleep(50);
+                    }
+                    if (sent) {
+                        for (int ga = 0; ga < 2 && !ok; ++ga) {
+                            Sleep(ga == 0 ? 30u : 35u);
+                            memset(by_resp, 0, sizeof(by_resp));
+                            int n = octans_hid_get_feature(&dev, try_rids[ri], by_resp, flen);
+                            if (n >= 10 && octans_proto_parse_mchose_by(by_resp, (size_t)n, 1, out)) {
+                                out->conn = OCTANS_CONN_WIRED;
+                                ok = 1;
+                            }
                         }
                     }
                 }
@@ -5953,7 +5976,7 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 if (off) req[0] = ry_rids[ri];
                 req[off] = octans_dec8(OCTANS_ENC8(0xF7u, 130), 130u);
                 req[off + 7u] = 0x08u; /* RongYuan CRC: 255 - (0xF7 & 255) */
-                ok = hid_query_feat_parse(&dev, req, flen, ry_rids[ri], 1, 35u, 7, octans_proto_parse_rongyuan_f7, out);
+                ok = hid_query_feat_parse(&dev, req, flen, ry_rids[ri], 3, 45u, 7, octans_proto_parse_rongyuan_f7, out);
             }
         } else if (e->variant == VAR_KB_LEOBOG_BYTECH && dev.output_len >= 63u && dev.can_read) {
             uint8_t rids[8];

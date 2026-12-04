@@ -4436,7 +4436,8 @@ static void test_v1226_aj199_eweadn_a5_and_audit(void) {
     octans_device_view_t aj_views[4];
     size_t aj_cnt = octans_merge_export(&ms, aj_views, 4);
     ASSERT_EQ_INT(1, (int)aj_cnt);
-    ASSERT_EQ_INT(OCTANS_CONN_WIRED, aj_views[0].conn);
+    /* Both 2.4G and wired active in the same tick: keep 1 card showing 2.4G with CHARGING state. */
+    ASSERT_EQ_INT(OCTANS_CONN_DONGLE_24G, aj_views[0].conn);
     ASSERT_EQ_INT(85, aj_views[0].battery_percent);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, aj_views[0].power_state);
 
@@ -4779,7 +4780,7 @@ static void test_v1228_issues_batch(void) {
     ml_pair[1].battery_percent = 100; ml_pair[1].power_state = OCTANS_PWR_CHARGING;
     octans_merge_apply(&m, ml_pair, 2, 5000);
     ASSERT_EQ_INT(1, (int)octans_merge_export(&m, views, 8));
-    ASSERT_EQ_INT(OCTANS_CONN_WIRED, views[0].conn);
+    ASSERT_EQ_INT(OCTANS_CONN_NEARLINK, views[0].conn);
     ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
 }
 
@@ -5026,6 +5027,87 @@ static void test_v1230_xiaomi_m002(void) {
     ASSERT_EQ_INT(0, octans_proto_parse_xiaomi(nomark, sizeof(nomark), &r));
 }
 
+static void test_v1232_fixes_and_adaptations(void) {
+    octans_hid_info_t info;
+    octans_proto_reading_t r;
+
+    /* 1. VGN Dragonfly F1 V2 SE (391D:1A16 2.4G / 1019 Wired) & V2 family pairs */
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0x391Du, 0x1A16u, 0xFF01u, 0x0010u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0x391Du, 0x1019u, 0xFF01u, 0x0010u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0x391Du, 0x1A14u, 0xFF01u, 0x0010u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_EWEADN_FREQ, first_matching_variant(0x391Du, 0x1017u, 0xFF01u, 0x0010u, -1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x391Du, 0x1A32u, 0xFF02u, 0x0002u, -1));
+    ASSERT_EQ_INT((int)VAR_COMPX_A_OUTPUT, first_matching_variant(0x391Du, 0x1038u, 0xFF02u, 0x0002u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_VGN_LDMS, first_matching_variant(0x391Du, 0x1A18u, 0xFFA0u, 0x0002u, -1));
+    ASSERT_EQ_INT((int)VAR_INDEP_VGN_LDMS, first_matching_variant(0x391Du, 0x101Bu, 0xFFA0u, 0x0002u, -1));
+
+    /* Simultaneous 2.4G + USB charging merges into 1 card showing 2.4G + CHARGING */
+    octans_merge_state_t m;
+    octans_merge_init(&m);
+    octans_proto_reading_t vgn_pair[2];
+    octans_reading_init(&vgn_pair[0]);
+    vgn_pair[0].valid = 1; vgn_pair[0].vid = 0x391Du; vgn_pair[0].pid = 0x1A16u;
+    vgn_pair[0].kind = OCTANS_DEV_MOUSE; vgn_pair[0].conn = OCTANS_CONN_DONGLE_24G;
+    wcscpy(vgn_pair[0].brand, L"VGN"); wcscpy(vgn_pair[0].name, L"VGN Dragonfly F1 V2 SE");
+    strcpy(vgn_pair[0].stable_id, "391d:vid_391d&pid_1a16");
+    vgn_pair[0].battery_percent = 65; vgn_pair[0].power_state = OCTANS_PWR_DISCHARGING;
+
+    octans_reading_init(&vgn_pair[1]);
+    vgn_pair[1].valid = 1; vgn_pair[1].vid = 0x391Du; vgn_pair[1].pid = 0x1019u;
+    vgn_pair[1].kind = OCTANS_DEV_MOUSE; vgn_pair[1].conn = OCTANS_CONN_WIRED;
+    wcscpy(vgn_pair[1].brand, L"VGN"); wcscpy(vgn_pair[1].name, L"VGN Dragonfly F1 V2 SE");
+    strcpy(vgn_pair[1].stable_id, "391d:vid_391d&pid_1019");
+    vgn_pair[1].battery_percent = 68; vgn_pair[1].power_state = OCTANS_PWR_CHARGING;
+
+    octans_merge_apply(&m, vgn_pair, 2, 1000ULL);
+    octans_device_view_t views[4];
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&m, views, 4));
+    ASSERT_EQ_INT(OCTANS_CONN_DONGLE_24G, views[0].conn);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, views[0].power_state);
+    ASSERT_EQ_INT(68, views[0].battery_percent);
+
+    /* When 2.4G dongle is absent and only USB cable is connected, conn switches to WIRED */
+    octans_merge_apply(&m, &vgn_pair[1], 1, 2000ULL);
+    ASSERT_EQ_INT(1, (int)octans_merge_export(&m, views, 4));
+    ASSERT_EQ_INT(OCTANS_CONN_WIRED, views[0].conn);
+
+    /* 2. RK R98 Wired (0x87 header & flags validation; wired-only 258A:015D excluded) */
+    const uint8_t rk_bad_hdr[12] = {0x09, 0x87, 0x05, 0x01, 0x01, 0x00, 0x02, 0x00, 84, 0x00};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_mchose_by(rk_bad_hdr, sizeof(rk_bad_hdr), 1, &r));
+    const uint8_t rk_bad_flg[12] = {0x09, 0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 84, 0x54};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(0, octans_proto_parse_mchose_by(rk_bad_flg, sizeof(rk_bad_flg), 1, &r));
+    const uint8_t rk_ok[12] = {0x09, 0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 73, 0x01};
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_mchose_by(rk_ok, sizeof(rk_ok), 1, &r));
+    ASSERT_EQ_INT(73, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+    /* Wired-only RK R98 Single Color (258A:015D, no battery) must not match VAR_KB_MCHOSE_BY */
+    ASSERT_EQ_INT(-1, first_matching_variant(0x258Au, 0x015Du, 0xFF00u, 0x0001u, 1));
+
+    /* 3. FL-ESPORTS FL980 V2 Pro / FL980 V2 / CMK98 / FL750 (05AC:024F 0001:0006 MI=0 FEAT=65) */
+    memset(&info, 0, sizeof(info));
+    info.vid = 0x05ACu; info.pid = 0x024Fu;
+    info.usage_page = 0x0001u; info.usage = 0x0006u;
+    info.interface_num = 0; info.feature_len = 65u; info.is_system_exclusive = 1;
+    ASSERT_EQ_INT((int)VAR_KB_RONGYUAN_F7, first_matching_variant_info(&info));
+    /* Standard 05AC:024F boot keyboard with FEAT=0 (e.g. JZ750 / A3R-U) must NOT match */
+    info.feature_len = 0u;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+    /* Bluetooth 05AC:024F must NOT match */
+    info.feature_len = 65u; info.is_bluetooth = 1;
+    ASSERT_EQ_INT(-1, first_matching_variant_info(&info));
+    /* RongYuan F7 legacy & modern response frames */
+    uint8_t fl_leg[65];
+    memset(fl_leg, 0, sizeof(fl_leg));
+    fl_leg[0] = 0x00u; fl_leg[2] = 88u; fl_leg[4] = 1u; fl_leg[5] = 1u; fl_leg[7] = 1u;
+    octans_reading_init(&r);
+    ASSERT_EQ_INT(1, octans_proto_parse_rongyuan_f7(fl_leg, sizeof(fl_leg), &r));
+    ASSERT_EQ_INT(88, r.battery_percent);
+    ASSERT_EQ_INT(OCTANS_PWR_CHARGING, r.power_state);
+}
+
 int main(void) {
     test_checksums_and_curves();
     test_hidpp();
@@ -5075,6 +5157,7 @@ int main(void) {
     test_broad_group_lighting();
     test_v1230_no_channel_and_leobog_live();
     test_v1230_xiaomi_m002();
+    test_v1232_fixes_and_adaptations();
 
     printf("test_engine: %d/%d assertions passed\n",
            g_tests_run - g_tests_failed, g_tests_run);
