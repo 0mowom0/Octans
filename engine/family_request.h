@@ -164,6 +164,7 @@ int octans_proto_parse_beken_push(const uint8_t *buf, size_t len, octans_proto_r
 int octans_proto_parse_bloody_8k(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_lenovo_voip(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_lenovo_m6x(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_lenovo_m6x_pro(uint8_t out33[33]);
 void octans_proto_build_sony_inzone(uint8_t seq, uint8_t out64[64]);
 int octans_proto_parse_sony_inzone_buds(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_sony_pulse3d(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
@@ -224,6 +225,8 @@ int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_prot
 int octans_proto_parse_valkyrie_par(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 void octans_proto_build_eweadn_freq(int scheme_c, uint8_t out65[65]);
 int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
+void octans_proto_build_vgn_yjx(uint8_t command, uint8_t out65[65]);
+int octans_proto_parse_vgn_yjx(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_eweadn_ydx(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_vgn_zhou(const uint8_t *buf, size_t len, octans_proto_reading_t *out);
 int octans_proto_parse_vgn_siren_v2(const uint8_t *buf, size_t len, int is_wired, octans_proto_reading_t *out);
@@ -241,9 +244,12 @@ int octans_proto_parse_indep(const uint8_t *buf,
 /** Check whether a proto_entry_t matches an enumerated HID interface. */
 int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *info);
 
+/** Exact USB IDs whose vendor protocol is incompatible with generic probes. */
+int octans_proto_skip_generic(uint16_t vid, uint16_t pid);
+
 /**
  * Execute one protocol table entry against an enumerated HID interface.
- * Returns 1 if a reading (valid, asleep, or offline) was produced, 0 otherwise.
+ * Returns 1 for battery or link status, 0 if no matching reply was read.
  */
 int octans_proto_query_iface(const proto_entry_t *e,
                              const octans_hid_info_t *info,

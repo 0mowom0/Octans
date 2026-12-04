@@ -223,10 +223,12 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
     if (!eng) return OCTANS_ERR_INVALID_ARG;
 
     /* Serialize HID/BT hardware polling across Octans.exe and octans-cli.exe to prevent report contention. */
-    int locked = 0;
     if (eng->poll_mutex) {
         DWORD wr = WaitForSingleObject(eng->poll_mutex, 5000u);
-        locked = (wr == WAIT_OBJECT_0 || wr == WAIT_ABANDONED);
+        if (wr != WAIT_OBJECT_0 && wr != WAIT_ABANDONED) {
+            if (eng->cfg.debug_log) fprintf(stderr, "[octans] could not acquire HID poll mutex\n");
+            return (wr == WAIT_TIMEOUT) ? OCTANS_ERR_TIMEOUT : OCTANS_ERR_IO;
+        }
     }
 
     int hp_changed = octans_hotplug_changed(&eng->hotplug);
@@ -249,6 +251,8 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
         const octans_hid_info_t *info = &eng->ifaces[i];
         if (info->vid == 0u || group_hit[i]) continue;
         for (size_t u = 0; u < eng->user_rule_count && rcount < 64; ++u) {
+            if (eng->user_rules[u].is_auto && !info->is_bluetooth &&
+                octans_proto_skip_generic(info->vid, info->pid)) continue;
             if (!octans_user_rule_matches_iface(&eng->user_rules[u], info)) continue;
             octans_proto_reading_t r;
             if (octans_user_rule_query_iface(&eng->user_rules[u], info,
@@ -459,7 +463,7 @@ int octans_engine_poll(octans_engine_t *eng, int force_rescan) {
 
     octans_merge_apply(&eng->merge, readings, rcount, GetTickCount64());
 
-    if (locked) {
+    if (eng->poll_mutex) {
         ReleaseMutex(eng->poll_mutex);
     }
 

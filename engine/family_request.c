@@ -2710,6 +2710,46 @@ int octans_proto_parse_lenovo_m6x(const uint8_t *buf, size_t len, octans_proto_r
     return 0;
 }
 
+void octans_proto_build_lenovo_m6x_pro(uint8_t out33[33]) {
+    memset(out33, 0, 33u);
+    out33[0] = 0x0Cu;
+    out33[1] = 0x01u;
+    out33[2] = 0x20u;
+}
+
+static int parse_lenovo_m6x_pro(const uint8_t *buf, size_t len, int is_8k, octans_proto_reading_t *out) {
+    uint8_t pct, state;
+    if (is_8k) {
+        if (len < 14u || buf[0] != 0x04u || buf[3] != 0x1Au || buf[7] >= 0xFEu) return 0;
+        pct = buf[8];
+        state = buf[9];
+        if (pct == 0u && state == 0u) return 0;
+    } else {
+        if (len < 22u || buf[0] != 0x0Cu) return 0;
+        if (buf[21] == 0u) {
+            out->asleep = 1;
+            out->power_state = OCTANS_PWR_SLEEPING;
+            return 1;
+        }
+        pct = buf[18];
+        state = buf[19];
+    }
+    if (pct > 100u || state > 2u) return 0;
+    out->battery_percent = (int8_t)((state == 2u) ? 100u : pct);
+    out->power_state = (state == 2u) ? OCTANS_PWR_FULL
+                     : ((state == 1u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING);
+    out->valid = 1;
+    return 1;
+}
+
+static int parse_lenovo_m6x_pro_feature(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    return parse_lenovo_m6x_pro(buf, len, 0, out);
+}
+
+static int parse_lenovo_m6x_pro_8k(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    return parse_lenovo_m6x_pro(buf, len, 1, out);
+}
+
 void octans_proto_build_sony_inzone(uint8_t seq, uint8_t out64[64]) {
     /* Official Sony INZONE Hub (INZONEHub.dll) HCI-over-HID GET Battery (EventId 0x04) on UP=0xFF04:0x0001:
      * [0]=0x02(rid), [1]=0x0C(len), [2]=0x01(HCI cmd), [3..4]=0x00FC(opcode 0xFC00), [5]=0x08(dlen),
@@ -3850,6 +3890,25 @@ int octans_proto_parse_ikf_linkcodec(const uint8_t *buf, size_t len, octans_prot
     return 0;
 }
 
+static int parse_ikf_v11_pro_2(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (len < 12u || buf[0] != 0x03u || buf[1] != 0x55u || buf[2] != 0x80u || buf[3] != 0u) return 0;
+    size_t payload_len = (size_t)buf[4] | ((size_t)buf[5] << 8);
+    if (payload_len > len - 6u || payload_len < 6u || buf[6] != 0xFFu ||
+        payload_len != (size_t)buf[8] + 4u || buf[5u + payload_len] != 0xAAu) return 0;
+    const uint8_t *cmd = buf + 9;
+    size_t cmd_len = buf[8];
+    if (cmd_len >= 3u && cmd[0] == 0xFAu) {
+        ++cmd;
+        --cmd_len;
+    }
+    if (cmd_len < 2u || cmd[0] != 0x0Cu || cmd[1] > 100u) return 0;
+    /* The desktop V11 Pro 2.0 reads one percentage and supplies no charging flag here. */
+    out->battery_percent = (int8_t)cmd[1];
+    out->power_state = OCTANS_PWR_UNKNOWN;
+    out->valid = 1;
+    return 1;
+}
+
 int octans_proto_parse_valkyrie_par(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
     if (!buf || !out || len < 7u) return 0;
     if (buf[0] != 0x03u || buf[2] != 0x00u || buf[4] != 0x02u) return 0;
@@ -3910,6 +3969,40 @@ int octans_proto_parse_eweadn_freq(const uint8_t *buf, size_t len, octans_proto_
     if (lvl == 0u || lvl > 100u || chg > 2u) return 0;
     out->battery_percent = (int8_t)lvl;
     out->power_state = (chg != 0u) ? OCTANS_PWR_CHARGING : OCTANS_PWR_DISCHARGING;
+    out->valid = 1;
+    return 1;
+}
+
+void octans_proto_build_vgn_yjx(uint8_t command, uint8_t out65[65]) {
+    memset(out65, 0, 65);
+    out65[1] = 0x55u;
+    out65[2] = command;
+}
+
+int octans_proto_parse_vgn_yjx(const uint8_t *buf, size_t len, octans_proto_reading_t *out) {
+    if (!buf || !out || len < 10u || buf[0] != 0u) return 0;
+    if (buf[2] == 0xEDu && out->conn == OCTANS_CONN_DONGLE_24G) {
+        out->link_online = buf[9] > 1u;
+        if (!out->link_online) {
+            out->asleep = 1;
+            out->power_state = OCTANS_PWR_SLEEPING;
+        }
+        return 1;
+    }
+    if (len < 11u) return 0;
+    if (buf[2] == 0xFAu && buf[9] == 0xD0u && buf[10] <= 100u) {
+        out->battery_percent = (int8_t)buf[10];
+        return 1;
+    }
+    if (buf[2] != 0x30u) return 0;
+    if (buf[10] == 1u) {
+        /* V HUB keeps the last measured percentage during charging. */
+        out->power_state = OCTANS_PWR_CHARGING;
+    } else {
+        if (buf[9] > 100u) return 0;
+        out->battery_percent = (int8_t)buf[9];
+        out->power_state = OCTANS_PWR_DISCHARGING;
+    }
     out->valid = 1;
     return 1;
 }
@@ -4297,6 +4390,12 @@ int octans_proto_parse_indep(const uint8_t *buf,
     case VAR_INDEP_LENOVO_M6X:
         return octans_proto_parse_lenovo_m6x(buf, len, out);
 
+    case VAR_INDEP_LENOVO_M6X_PRO:
+        return parse_lenovo_m6x_pro_feature(buf, len, out);
+
+    case VAR_INDEP_LENOVO_M6X_PRO_8K:
+        return parse_lenovo_m6x_pro_8k(buf, len, out);
+
     case VAR_INDEP_SONY_INZONE_BUDS:
         return octans_proto_parse_sony_inzone_buds(buf, len, out);
 
@@ -4365,6 +4464,12 @@ int octans_proto_parse_indep(const uint8_t *buf,
     case VAR_INDEP_EWEADN_FREQ:
         return octans_proto_parse_eweadn_freq(buf, len, out);
 
+    case VAR_INDEP_VGN_YJX:
+        return octans_proto_parse_vgn_yjx(buf, len, out);
+
+    case VAR_INDEP_IKF_V11_PRO_2:
+        return parse_ikf_v11_pro_2(buf, len, out);
+
     case VAR_INDEP_EWEADN_YDX:
         return octans_proto_parse_eweadn_ydx(buf, len, out);
 
@@ -4420,6 +4525,22 @@ int octans_proto_parse_indep(const uint8_t *buf,
 
 /* ---- Live interface matcher & runner ---- */
 
+int octans_proto_skip_generic(uint16_t vid, uint16_t pid) {
+    if (vid == 0x391Du) return pid == 0x1A16u || pid == 0x1019u;
+    if (vid == 0x17EFu) return pid == 0x61B8u || pid == 0x61E0u;
+    if (vid == 0x25A7u) return pid == 0xFA70u;
+    if (vid == 0x38B1u) return pid == 0x3419u;
+    if (vid != 0x258Au) return 0;
+    /* RK's CDevRKKB revisions expose no vendor battery getter. R98-RGB2.0 uses CDevG5KB. */
+    switch (pid) {
+    case 0x0070u: case 0x00B3u: case 0x00C1u: case 0x00D8u:
+    case 0x015Du: case 0x0167u: case 0x0173u:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *info) {
     if (!e || !info) return 0;
     uint16_t vid = octans_dec16(e->vid, 1u);
@@ -4428,9 +4549,21 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
     uint16_t u   = octans_dec16(e->usage, 4u);
     if (vid != 0xFFFFu && vid != info->vid) return 0;
     if (pid != 0xFFFFu && pid != info->pid) return 0;
+    if (pid == 0xFFFFu && !info->is_bluetooth && octans_proto_skip_generic(info->vid, info->pid)) return 0;
     if (up != 0u && up != info->usage_page) return 0;
     if (u != 0u && u != info->usage) return 0;
     if (e->variant == VAR_INDEP_LENOVO_M6X && info->usage != 0x0000u) return 0;
+    if (e->variant == VAR_INDEP_VGN_YJX &&
+        (info->is_bluetooth || info->is_system_exclusive ||
+         info->input_len < 11u || info->input_len > 65u || info->output_len != 65u)) return 0;
+    if (e->variant == VAR_INDEP_LENOVO_M6X_PRO &&
+        (info->is_bluetooth || info->is_system_exclusive || info->feature_len != 33u)) return 0;
+    if (e->variant == VAR_INDEP_LENOVO_M6X_PRO_8K &&
+        (info->is_bluetooth || info->is_system_exclusive || info->input_len != 64u || info->output_len != 64u)) return 0;
+    if (e->variant == VAR_INDEP_IKF_V11_PRO_2 &&
+        (info->is_bluetooth || info->is_system_exclusive ||
+         info->output_len < 64u || info->output_len > 128u ||
+         info->feature_len < 12u || info->feature_len > 128u)) return 0;
     if ((e->variant == VAR_SS_ARCTIS7 || e->variant == VAR_SS_ARCTIS9 || e->variant == VAR_SS_PRO_WIRELESS) &&
         info->usage_page < 0xFF00u) {
         return 0;
@@ -4493,11 +4626,7 @@ int octans_proto_matches_iface(const proto_entry_t *e, const octans_hid_info_t *
         (info->is_system_exclusive || info->output_len < 64u || info->input_len < 10u)) {
         return 0;
     }
-    if (e->variant == VAR_KB_MCHOSE_BY) {
-        if (info->is_bluetooth) return 0;
-        /* RK R98 Single Color Wired (258A:015D) is wired-only CDevRKKB with no battery. */
-        if (info->vid == 0x258Au && info->pid == 0x015Du) return 0;
-    }
+    if (e->variant == VAR_KB_MCHOSE_BY && info->is_bluetooth) return 0;
     /* FL-ESPORTS RongYuan keyboards (FL980 V2 Pro / FL980 V2 / CMK98 / FL750) share 05AC:024F
      * UP=0001:0006 MI=00 with standard boot keyboards, but uniquely expose a 65B Feature report. */
     if (e->variant == VAR_KB_RONGYUAN_F7 && info->vid == 0x05ACu && info->pid == 0x024Fu &&
@@ -4922,7 +5051,27 @@ static int hid_write_intr_or_out(octans_hid_dev_t *dev, const uint8_t *buf, size
     return octans_hid_write_output(dev, buf, len);
 }
 
-/* tx_mode: 0 = write_output, 1 = set_feature, 2 = intr_or_out */
+static int query_vgn_yjx(octans_hid_dev_t *dev, octans_proto_reading_t *out) {
+    const uint8_t commands[] = {0xEDu, 0x30u};
+    for (size_t i = out->conn == OCTANS_CONN_WIRED ? 1u : 0u; i < sizeof(commands); ++i) {
+        uint8_t req[65], resp[65];
+        octans_proto_build_vgn_yjx(commands[i], req);
+        if (octans_hid_write_output_intr_only(dev, req, sizeof(req)) != 0) continue;
+        for (int j = 0; j < 6; ++j) {
+            int n = octans_hid_read_input(dev, resp, sizeof(resp), 150u);
+            if (n < 3) break;
+            if (resp[2] == 0xFAu) {
+                octans_proto_parse_vgn_yjx(resp, (size_t)n, out);
+            } else if (resp[2] == commands[i] && octans_proto_parse_vgn_yjx(resp, (size_t)n, out)) {
+                if (out->asleep) return 1;
+                break;
+            }
+        }
+    }
+    return out->valid || out->link_online;
+}
+
+/* tx_mode: 0 = write_output, 1 = set_feature, 2 = intr_or_out, 3 = interrupt only */
 static int hid_query_tx_ctx(octans_hid_dev_t *dev,
                             int tx_mode,
                             const uint8_t *req,
@@ -4935,6 +5084,7 @@ static int hid_query_tx_ctx(octans_hid_dev_t *dev,
                             octans_proto_reading_t *out) {
     int rc = (tx_mode == 1) ? octans_hid_set_feature(dev, req, req_len)
            : (tx_mode == 2) ? hid_write_intr_or_out(dev, req, req_len)
+           : (tx_mode == 3) ? octans_hid_write_output_intr_only(dev, req, req_len)
                             : octans_hid_write_output(dev, req, req_len);
     if (rc != 0) return 0;
 
@@ -5117,7 +5267,8 @@ static int run_feature_or_output_live(const proto_entry_t *e,
     if (info->is_system_exclusive) return 0;
 
     octans_hid_dev_t dev;
-    int need_read = (e->tx != TX_FEATURE) || (e->variant == VAR_COMPX_B_FEATURE) ||
+    int need_read = (e->tx != TX_FEATURE && e->variant != VAR_INDEP_IKF_V11_PRO_2) ||
+                    (e->variant == VAR_COMPX_B_FEATURE) ||
                     (e->variant == VAR_KB_KEYCHRON) || (e->variant == VAR_INDEP_ALIENWARE) ||
                     (e->variant == VAR_INDEP_LENOVO_VOIP);
     int need_write = (e->tx != TX_FEATURE);
@@ -6319,6 +6470,15 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                 if (attempt > 0) Sleep(40);
                 ok = hid_query_out_parse(&dev, req, olen, 6, 220u, -1, octans_proto_parse_lenovo_m6x, out);
             }
+        } else if (e->variant == VAR_INDEP_LENOVO_M6X_PRO && dev.feature_len == 33u) {
+            octans_proto_build_lenovo_m6x_pro(req);
+            ok = hid_query_feat_parse(&dev, req, 33u, 0x0Cu, 2, 100u, 22,
+                                      parse_lenovo_m6x_pro_feature, out);
+        } else if (e->variant == VAR_INDEP_LENOVO_M6X_PRO_8K && dev.can_read &&
+                   dev.input_len == 64u && dev.output_len == 64u) {
+            octans_proto_build_delux_m618(req);
+            ok = hid_query_tx_ctx(&dev, 3, req, 64u, 4, 150u, -14, wrap_plain_parse,
+                                 (void *)parse_lenovo_m6x_pro_8k, out);
         } else if (e->variant == VAR_INDEP_EPOS_H3PRO && dev.output_len >= 107u && dev.can_read) {
             int is_wired = (e->flags & PROTO_F_WIRED) != 0;
             octans_proto_build_epos_h3pro(is_wired, req);
@@ -6861,6 +7021,17 @@ static int run_feature_or_output_live(const proto_entry_t *e,
                     ok = 1;
                 }
             }
+        } else if (e->variant == VAR_INDEP_IKF_V11_PRO_2 &&
+                   dev.output_len >= 64u && dev.output_len <= sizeof(req) &&
+                   dev.feature_len >= 12u && dev.feature_len <= sizeof(resp)) {
+            octans_proto_build_ikf_battery(req);
+            if (octans_hid_write_output_intr_only(&dev, req, dev.output_len) == 0) {
+                for (int i = 0; i < 4 && !ok; ++i) {
+                    Sleep(50);
+                    int n = octans_hid_get_feature(&dev, 0x03u, resp, dev.feature_len);
+                    if (n > 0) ok = parse_ikf_v11_pro_2(resp, (size_t)n, out);
+                }
+            }
         } else if (e->variant == VAR_INDEP_IKF_LINKCODEC && dev.can_read) {
             memset(req, 0, sizeof(req));
             octans_proto_build_ikf_battery(req);
@@ -6882,6 +7053,8 @@ static int run_feature_or_output_live(const proto_entry_t *e,
             size_t flen = (dev.feature_len <= 65u) ? dev.feature_len : 65u;
             octans_proto_build_mchose_g7max(0x03u, req);
             ok = hid_query_feat_parse(&dev, req, flen, 0x03u, 3, 25u, 7, octans_proto_parse_valkyrie_par, out);
+        } else if (e->variant == VAR_INDEP_VGN_YJX && dev.output_len == 65u && dev.can_read) {
+            ok = query_vgn_yjx(&dev, out);
         } else if (e->variant == VAR_INDEP_EWEADN_FREQ &&
                    dev.output_len >= 16u && dev.output_len <= sizeof(req) && dev.can_read) {
             size_t olen = dev.output_len;
